@@ -26,10 +26,26 @@ const fields="invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_
 const {data:claim,error:cl}=await db.from("qpay_payments").update({invoice_requested_at:new Date().toISOString()}).eq("order_id",id).eq("status","creating").is("invoice_requested_at",null).select(fields).maybeSingle();
 if(cl)return reply({error:"database_error",order_id:id},500);
 if(!claim){const {data:p,error:e}=await db.from("qpay_payments").select(fields).eq("order_id",id).maybeSingle();return reply({order_id:id,payment:p},e?500:200)}
-const requestedAt=Date.now();
-let response:Response;let result:any;
-try{response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices",{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+cfg.QPAY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({merchant_id:cfg.QPAY_MERCHANT_ID,amount:claim.amount_mnt,description:"MEIRO-"+id,callback_url:callback.href.replace(/\/$/,"")+"/"+id,expires_in_days:1,bank_accounts:[{bank_code:cfg.QPAY_BANK_CODE,account_number:cfg.QPAY_ACCOUNT_NUMBER,iban_number:cfg.QPAY_IBAN,account_name:cfg.QPAY_ACCOUNT_NAME,is_default:true}]}),signal:AbortSignal.timeout(15000)});result=await response.json()}catch{await db.from("qpay_payments").update({status:"unknown",reconciliation_reason:"invoice_creation_unconfirmed",reconciliation_since:new Date().toISOString()}).eq("order_id",id);return reply({error:"invoice_outcome_unknown",order_id:id},502)}
-if(!response.ok||typeof result.id!=="string"||!result.id){await db.from("qpay_payments").update({status:"unknown",reconciliation_reason:"invoice_creation_unconfirmed",reconciliation_since:new Date().toISOString()}).eq("order_id",id);return reply({error:"invoice_not_confirmed",gateway_status:response.status,order_id:id},502)}
+let requestedAt=Date.now();
+let response:Response|undefined;let result:any;
+for(let attempt=0;attempt<2;attempt++){
+ requestedAt=Date.now();
+ response=undefined;result=undefined;
+ try{response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices",{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+cfg.QPAY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({merchant_id:cfg.QPAY_MERCHANT_ID,amount:claim.amount_mnt,description:"MEIRO-"+id,callback_url:callback.href.replace(/\/$/,"")+"/"+id,expires_in_days:1,bank_accounts:[{bank_code:cfg.QPAY_BANK_CODE,account_number:cfg.QPAY_ACCOUNT_NUMBER,iban_number:cfg.QPAY_IBAN,account_name:cfg.QPAY_ACCOUNT_NAME,is_default:true}]}),signal:AbortSignal.timeout(15000)});result=await response.json()}catch{}
+ if(response?.ok&&typeof result?.id==="string"&&result.id)break;
+ // Never retry a known invoice or a definitive HTTP rejection.
+ if(typeof result?.id==="string"&&result.id)break;
+ if(response&&!response.ok&&response.status<500)break;
+ if(attempt===0){
+ const {error:marker}=await db.from("qpay_payments").update({reconciliation_reason:"invoice_first_attempt_unconfirmed",reconciliation_since:new Date().toISOString()}).eq("order_id",id).eq("status","creating");
+ if(marker)break;
+ }
+}
+if(!response?.ok||typeof result?.id!=="string"||!result.id){
+ const {error:marker}=await db.from("qpay_payments").update({status:"unknown",reconciliation_reason:"invoice_creation_unconfirmed",reconciliation_since:new Date().toISOString(),...(typeof result?.id==="string"&&result.id?{invoice_id:result.id}:{})}).eq("order_id",id).eq("status","creating");
+ if(marker)console.error("QPay incident marker failed",id);
+ return reply({error:"invoice_outcome_unknown",order_id:id},502);
+}
 const {data:payment,error:save}=await db.from("qpay_payments").update({invoice_id:result.id,status:"pending",bank_links:Array.isArray(result.urls)?result.urls.filter((v:any)=>typeof v?.name==="string"&&typeof v?.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(v.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(v.link)).slice(0,30).map((v:any)=>({name:v.name.slice(0,100),link:v.link})):[],expires_at:new Date(requestedAt+5*60*1000).toISOString(),qr_image:typeof result.qr_image==="string"?result.qr_image:null,payment_url:typeof result.qPay_shortUrl==="string"&&result.qPay_shortUrl.startsWith("https://")?result.qPay_shortUrl:null,updated_at:new Date().toISOString()}).eq("order_id",id).select(fields).single();
 if(save){await db.from("qpay_payments").update({status:"unknown",invoice_id:result.id,reconciliation_reason:"invoice_save_failed",reconciliation_since:new Date().toISOString()}).eq("order_id",id).eq("status","creating");return reply({error:"invoice_reconciliation_required",order_id:id},500);}
 return reply({order_id:id,payment});
