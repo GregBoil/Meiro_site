@@ -7,6 +7,7 @@ import { supabase } from "../services/supabase";
 import { formatPrice } from "../data/products";
 import {
   checkoutPreview,
+  orderStatuses,
   deliveryDistricts,
   loadDeliveryAddress,
   saveDeliveryAddress,
@@ -30,7 +31,7 @@ function CheckoutForm({ userId }: { userId: string }) {
   const { items, remove } = useCart();
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
-  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null};
+  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; bank_links?: {name:string;link:string}[]};
   const [qpay, setQpay] = useState<{order_id: string; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -287,6 +288,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       <p>Захиалга: {qpay.order_id}</p>
       {p && <p>Нийт төлөх: {formatPrice(p.amount_mnt)}</p>}
       <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
+      {p?.status==="pending" && !!p.bank_links?.length && <div className="account-form"><h2>Банкны аппликейшн</h2>{p.bank_links.filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link)).map((b,i)=><a key={i} className="button account-secondary" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>}
       {p?.status==="pending" && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
       {p?.status==="pending" && p.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void cancelQpay()}>Цуцлах</button>}
@@ -306,7 +308,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       <div className="account-card">
         <p>Нийт төлөх: {formatPrice(payment.total_mnt)}</p>
         <p>Захиалга: {payment.id}</p>
-        <p>Төлөв: {payment.status}</p>
+        <p>Төлөв: {orderStatuses[payment.status] ?? payment.status}</p>
         {payment.status === "pending_payment" && <>
           <p>Дуусах хугацаа: {new Date(payment.reservation_expires_at).toLocaleTimeString()}</p>
           <button className="button button-primary" disabled={paymentBusy} onClick={() => finishPayment("paid")}>Төлбөр төлснийг дуурайлгах</button>
