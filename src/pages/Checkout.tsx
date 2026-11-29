@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import type { CartItem } from "../commerce/types";
 import { useCart } from "../commerce/CartProvider";
 import RequireUser from "../components/RequireUser";
 import { supabase } from "../services/supabase";
@@ -28,7 +29,7 @@ export default function Checkout() {
 }
 
 function CheckoutForm({ userId }: { userId: string }) {
-  const { items, remove } = useCart();
+  const { items, remove, removePurchased } = useCart();
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
@@ -216,6 +217,8 @@ function CheckoutForm({ userId }: { userId: string }) {
       checkoutKey.current ??= crypto.randomUUID();
       if(realMode) {
         checkoutKey.current=localStorage.getItem(recoveryKey)??checkoutKey.current;
+        const snapshotKey=recoveryKey+"."+checkoutKey.current;
+        if(!localStorage.getItem(snapshotKey))localStorage.setItem(snapshotKey,JSON.stringify(items));
         localStorage.setItem(recoveryKey,checkoutKey.current);
         const result = await supabase.functions.invoke("qpay-create-invoice",{body:{checkout_key:checkoutKey.current,items,address}});
         if(result.error) {setRestoreFailed(true); throw result.error;}
@@ -287,7 +290,29 @@ function CheckoutForm({ userId }: { userId: string }) {
     } catch {setPaymentError(true);}
     finally {paymentLock.current=false;setPaymentBusy(false);}
   }
+  const [cartCleaned,setCartCleaned]=useState(false);
+  useEffect(()=>{
+    if(!realMode||qpayStatus!=="paid"||!qpayOrderId||!supabase)return;
+    let active=true;
+    const db=supabase;
+    void (async()=>{
+      try {
+        const {data:order,error}=await db.from("orders").select("checkout_key").eq("id",qpayOrderId).eq("user_id",userId).single();
+        if(error||!order?.checkout_key)return;
+        const key=recoveryKey+"."+order.checkout_key;
+        const raw=localStorage.getItem(key);if(!raw)return;
+        const snapshot:CartItem[]=JSON.parse(raw);if(!Array.isArray(snapshot))return;
+        const lines=await db.from("order_items").select("product_id,variant_id,quantity").eq("order_id",qpayOrderId);
+        if(lines.error||!lines.data||lines.data.length!==snapshot.length||!snapshot.every(item=>lines.data.some(line=>line.product_id===item.productId&&line.variant_id===item.variantId&&line.quantity===item.quantity)))return;
+        if(!active)return;
+        if(await removePurchased(snapshot)){localStorage.removeItem(key);if(active)setCartCleaned(true);}
+      }catch{/* Preserve cart on any uncertainty. */}
+    })();
+    return()=>{active=false;};
+  },[realMode,qpayStatus,qpayOrderId,userId,recoveryKey,removePurchased]);
   function leaveCompletedPayment() {
+    const key=localStorage.getItem(recoveryKey);
+    if(key)localStorage.removeItem(recoveryKey+"."+key);
     localStorage.removeItem(recoveryKey);
     checkoutKey.current=null;
     setQpay(null);
@@ -310,7 +335,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
       {p?.status==="pending" && <p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>}
-      {p?.status==="paid" && <><p>Шинээр нэмсэн бүтээлүүдийг устгахгүйн тулд сагсаа өөрөө шалгана уу.</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
+      {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа. Өөрчилсөн бүтээлүүдээ шалгана уу.":"Сагсаа шалгана уу. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
       <p>Төлбөрийн төлөв тодорхойгүй бол дахин төлбөр хийхгүй байна уу.</p>
       <Link to="/account">Миний бүртгэл</Link>
     </div></section>;
