@@ -33,7 +33,7 @@ function CheckoutForm({ userId }: { userId: string }) {
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
-  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; bank_links?: {name:string;link:string}[]};
+  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string}[]};
   const [qpay, setQpay] = useState<{order_id: string; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -248,6 +248,11 @@ function CheckoutForm({ userId }: { userId: string }) {
   }
   const qpayOrderId = qpay?.order_id;
   const qpayStatus = qpay?.payment?.status;
+  const [clock,setClock]=useState(Date.now);
+  useEffect(()=>{if(qpayStatus!=="pending")return;setClock(Date.now());const timer=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(timer);},[qpayStatus]);
+  const deadline=Date.parse(qpay?.payment?.expires_at??"");
+  const remaining=Number.isFinite(deadline)?Math.max(0,Math.ceil((deadline-clock)/1000)):null;
+  const canPay=qpayStatus==="pending"&&remaining!==null&&remaining>0;
   const refreshQpay = useCallback(async () => {
     if (!supabase || !qpayOrderId || paymentLock.current) return false;
     paymentLock.current = true;
@@ -327,14 +332,14 @@ function CheckoutForm({ userId }: { userId: string }) {
       <p>Захиалга: {qpay.order_id}</p>
       {p && <p>Нийт төлөх: {formatPrice(p.amount_mnt)}</p>}
       <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
-      {p?.status==="pending" && !!p.bank_links?.length && <div className="account-form"><h2>Банкны аппликейшн</h2>{p.bank_links.filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link)).map((b,i)=><a key={i} className="button account-secondary" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>}
-      {p?.status==="pending" && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
-      {p?.status==="pending" && p.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
+      {canPay && !!p?.bank_links?.length && <div className="account-form"><h2>Банкны аппликейшн</h2>{p.bank_links.filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link)).map((b,i)=><a key={i} className="button account-secondary" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>}
+      {canPay && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
+      {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void cancelQpay()}>Цуцлах</button>}
       {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
-      {p?.status==="pending" && <p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>}
+      {p?.status==="pending" && <><p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>{remaining!==null&&remaining>0?<p>Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>:<p role="status">Төлбөрийн хугацаа дууссан эсвэл тодорхойгүй байна. Банкны баталгаажуулалтыг хүлээнэ үү.</p>}</>}
       {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа. Өөрчилсөн бүтээлүүдээ шалгана уу.":"Сагсаа шалгана уу. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
       <p>Төлбөрийн төлөв тодорхойгүй бол дахин төлбөр хийхгүй байна уу.</p>
       <Link to="/account">Миний бүртгэл</Link>
