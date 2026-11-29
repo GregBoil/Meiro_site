@@ -16,7 +16,7 @@ test('unattended paid invoice finalized even after deadline',async()=>{const r=a
 test('explicit expiry after grace releases reservation',async()=>{const r=await run();assert.deepEqual(r.actions,['expired']);assert.deepEqual(r.calls,['POST']);});
 test('expiry during grace retains reservation',async()=>{const r=await run({age:30000});assert.deepEqual(r.actions,[]);});
 test('open invoice after deadline flagged, not released',async()=>{const r=await run({gateway:{invoice_id:'invoice',paid:false,invoice_status:'OPEN'}});assert.deepEqual(r.actions,[]);assert.ok(r.writes.some(x=>x.reconciliation_reason==='natural_expiry_unconfirmed'));});
-test('404 does not release reservation',async()=>{const r=await run({http:404});assert.deepEqual(r.actions,[]);assert.equal(r.body.failed,1);});
+test('404 does not release reservation',async()=>{const r=await run({http:404});assert.deepEqual(r.actions,[]);assert.equal(r.body.failed,1);assert.ok(r.writes.some(x=>x.reconciliation_reason==='natural_expiry_check_failed'));});
 test('wrong invoice never finalized',async()=>{const r=await run({gateway:{invoice_id:'other',paid:true}});assert.deepEqual(r.actions,[]);});
 test('busy lease prevents bank request',async()=>{const r=await run({busy:true});assert.deepEqual(r.calls,[]);});
 test('unauthorized cron cannot call bank',async()=>{const r=await run({authorized:false});assert.equal(r.status,401);assert.deepEqual(r.calls,[]);});
