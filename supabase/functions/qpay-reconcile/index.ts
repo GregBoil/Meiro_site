@@ -21,14 +21,10 @@ const call=async(method:string,suffix="")=>{const r=await budgetFetch(url+suffix
 let result=await call("POST","/check");
 if(result.paid!==true&&result.paid!==false)throw Error("invalid check");
 let action=result.paid?"paid":null;
-if(!action&&p.expires_at&&Date.parse(p.expires_at)<=Date.now()){
-const {error:intentError}=await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_requested",reconciliation_since:new Date().toISOString()}).eq("order_id",p.order_id);
-if(intentError)throw intentError;
-const c=await call("DELETE");if(c.cancelled!==true)throw Error("unconfirmed cancellation");
-const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_confirmed_pending_final_check",reconciliation_since:new Date().toISOString()}).eq("order_id",p.order_id);
-if(markerError)throw markerError;
-result=await call("POST","/check");if(typeof result.paid!=="boolean")throw Error("invalid check");
-action=result.paid?"paid":"expired";
+if(!action&&p.expires_at&&Date.parse(p.expires_at)+90000<=Date.now()){
+// Only explicit terminal bank status is sufficient to release stock.
+if(result.invoice_status==="EXPIRED"&&result.paid===false)action="expired";
+else {const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"natural_expiry_unconfirmed",reconciliation_since:new Date().toISOString()}).eq("order_id",p.order_id);if(markerError)throw markerError;}
 }
 if(action){const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:p.order_id,p_invoice:p.invoice_id,p_action:action});if(error)throw error;if(data==="paid")paid++;if(data==="expired")expired++;}
 }catch{failed++;}finally{await db.rpc("meiro_qpay_release_operation",{p_order:p.order_id,p_token:lease});}
