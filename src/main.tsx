@@ -25,6 +25,7 @@ import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import Orders from "./pages/Orders";
 import AdminOrders from "./pages/AdminOrders";
+import AdminPayments from "./pages/AdminPayments";
 import "./styles.css";
 import "./auth/account.css";
 import "./commerce/cart.css";
@@ -55,6 +56,7 @@ async function start() {
                 <Route path="admin" element={<Admin />}>
                   <Route index element={<AdminDashboard />} />
                   <Route path="orders" element={<AdminOrders />} />
+                  <Route path="payments" element={<AdminPayments />} />
                   <Route path="products" element={<AdminProducts />} />
                   <Route path="products/:id" element={<AdminProductEditor />} />
                   <Route path="inventory" element={<AdminInventory />} />
