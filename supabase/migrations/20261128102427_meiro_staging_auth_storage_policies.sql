@@ -1,0 +1,7 @@
+CREATE TRIGGER meiro_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.meiro_create_customer_profile();
+CREATE POLICY "Meiro admins can upload product images" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id='product-images' AND public.is_meiro_admin());
+CREATE POLICY "Meiro admins can update product images" ON storage.objects FOR UPDATE TO authenticated USING (bucket_id='product-images' AND public.is_meiro_admin()) WITH CHECK (bucket_id='product-images' AND public.is_meiro_admin());
+CREATE POLICY "Meiro admins can delete product images" ON storage.objects FOR DELETE TO authenticated USING (bucket_id='product-images' AND public.is_meiro_admin());
+CREATE POLICY "Protect registered media files from replacement" ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated USING (bucket_id<>'product-images' OR NOT EXISTS (SELECT 1 FROM public.media m WHERE m.storage_path=objects.name)) WITH CHECK (bucket_id<>'product-images' OR NOT EXISTS (SELECT 1 FROM public.media m WHERE m.storage_path=objects.name));
+CREATE POLICY "Protect registered media files from deletion" ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated USING (bucket_id<>'product-images' OR NOT EXISTS (SELECT 1 FROM public.media m WHERE m.storage_path=objects.name));
+CREATE POLICY "Meiro admins can read storage metadata" ON storage.objects FOR SELECT TO authenticated USING (bucket_id='product-images' AND public.is_meiro_admin());
