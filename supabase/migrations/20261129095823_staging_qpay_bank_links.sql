@@ -1,0 +1,1 @@
+alter table public.qpay_payments add column bank_links jsonb not null default '[]'::jsonb check(jsonb_typeof(bank_links)='array');
