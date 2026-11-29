@@ -22,6 +22,9 @@ if(!payment)return reply({error:"not_found"},404);
 if(order.status==="pending_payment" && payment.invoice_id && payment.status==="pending"){
 const key=Deno.env.get("QPAY_API_KEY");
 if(!key)return reply({error:"configuration_missing"},503);
+const lease=crypto.randomUUID();
+const {data:claimed,error:leaseError}=await db.rpc("meiro_qpay_claim_operation",{p_order:id,p_token:lease});
+if(leaseError||!claimed)return reply({error:"verification_busy"},503);
 try{
 const response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(payment.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(7000),redirect:"error"});
 if(!response.ok)return reply({error:"verification_unavailable"},503);
@@ -32,7 +35,7 @@ const {data:status,error}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_i
 if(error)return reply({error:"finalization_failed"},500);
 return reply({order_status:status,payment:{...payment,status:status==="paid"?"paid":payment.status}});
 }
-}catch{return reply({error:"verification_unavailable"},503);}
+}catch{return reply({error:"verification_unavailable"},503);}finally{await db.rpc("meiro_qpay_release_operation",{p_order:id,p_token:lease});}
 }
 return reply({order_status:order.status,payment});
 });
