@@ -1,8 +1,32 @@
-// Staging observation endpoint only. No payment or inventory mutation.
+import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 Deno.serve(async req=>{
- if(req.method!=="GET"&&req.method!=="POST")return new Response(null,{status:405});
- const url=new URL(req.url);
- const keys=[...new Set(url.searchParams.keys())].slice(0,30).map(k=>k.slice(0,80));
- console.info(JSON.stringify({event:"qpay_callback_unverified",method:req.method,queryKeys:keys,contentType:req.headers.get("content-type")?.slice(0,100),signatureHeaderPresent:req.headers.has("x-signature"),timestampHeaderPresent:req.headers.has("x-timestamp")}));
- return Response.json({received:true,verified:false},{status:202,headers:{"Cache-Control":"no-store"}});
+const reply=(status:number)=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
+if(req.method!=="POST")return reply(405);
+const secret=Deno.env.get("QPAY_CALLBACK_SECRET"),apiKey=Deno.env.get("QPAY_API_KEY");
+if(!secret||!apiKey)return reply(503);
+const ts=req.headers.get("X-QpayGateway-Timestamp")||"",sig=req.headers.get("X-QpayGateway-Signature")||"";
+if(!/^\d{10}$/.test(ts)||Math.abs(Date.now()/1000-Number(ts))>300||!/^[a-f0-9]{64}$/i.test(sig))return reply(401);
+const raw=new Uint8Array(await req.arrayBuffer());
+if(raw.length>65536)return reply(413);
+const prefix=new TextEncoder().encode(ts+".");
+const message=new Uint8Array(prefix.length+raw.length);message.set(prefix);message.set(raw,prefix.length);
+const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+const signature=Uint8Array.from(sig.match(/../g)!,x=>parseInt(x,16));
+if(!await crypto.subtle.verify("HMAC",key,signature,message))return reply(401);
+const id=new URL(req.url).pathname.split("/").filter(Boolean).pop()||"";
+if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply(400);
+const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+try{
+const {data:p,error}=await db.from("qpay_payments").select("invoice_id,status").eq("order_id",id).maybeSingle();
+if(error||!p||!p.invoice_id)return reply(503);
+if(p.status==="paid")return reply(200);
+const response=await fetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+apiKey,Accept:"application/json"},signal:AbortSignal.timeout(6500),redirect:"error"});
+if(!response.ok)return reply(503);
+const result=await response.json();
+if(result.invoice_id!==p.invoice_id||typeof result.paid!=="boolean")return reply(502);
+if(!result.paid)return reply(200);
+const {data:status,error:e}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:p.invoice_id,p_action:"paid"});
+if(e||status!=="paid")return reply(503);
+return reply(200);
+}catch{return reply(503)}
 });
