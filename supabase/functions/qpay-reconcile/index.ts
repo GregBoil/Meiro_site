@@ -7,10 +7,13 @@ if(!secret||secret.length<32||req.headers.get("x-cron-secret")!==secret)return r
 const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({},503);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
-const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at").eq("status","pending").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(5);
+const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at").eq("status","pending").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
 if(error)return reply({error:"database_error"},500);
 let paid=0,expired=0,failed=0;
 for(const p of rows??[]){
+const lease=crypto.randomUUID();
+const {data:claimed,error:leaseError}=await db.rpc("meiro_qpay_claim_operation",{p_order:p.order_id,p_token:lease});
+if(leaseError||!claimed){failed++;continue;}
 try{
 const {error:e}=await db.from("qpay_payments").update({last_checked_at:new Date().toISOString()}).eq("order_id",p.order_id);if(e)throw e;
 const url="https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id);
@@ -24,7 +27,7 @@ result=await call("POST","/check");if(typeof result.paid!=="boolean")throw Error
 action=result.paid?"paid":"expired";
 }
 if(action){const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:p.order_id,p_invoice:p.invoice_id,p_action:action});if(error)throw error;if(data==="paid")paid++;if(data==="expired")expired++;}
-}catch{failed++;}
+}catch{failed++;}finally{await db.rpc("meiro_qpay_release_operation",{p_order:p.order_id,p_token:lease});}
 }
 return reply({checked:rows?.length??0,paid,expired,failed});
 });
