@@ -17,6 +17,9 @@ const id=new URL(req.url).pathname.split("/").filter(Boolean).pop()||"";
 if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply(400);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
+const lease=crypto.randomUUID();
+const {data:claimed,error:leaseError}=await db.rpc("meiro_qpay_claim_operation",{p_order:id,p_token:lease});
+if(leaseError||!claimed)return reply(503);
 try{
 const {data:p,error}=await db.from("qpay_payments").select("invoice_id,status").eq("order_id",id).maybeSingle();
 if(error||!p||!p.invoice_id)return reply(503);
@@ -29,5 +32,5 @@ if(!result.paid)return reply(200);
 const {data:status,error:e}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:p.invoice_id,p_action:"paid"});
 if(e||status!=="paid")return reply(503);
 return reply(200);
-}catch{return reply(503)}
+}catch{return reply(503)}finally{await db.rpc("meiro_qpay_release_operation",{p_order:id,p_token:lease});}
 });
