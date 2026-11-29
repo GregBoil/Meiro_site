@@ -1,0 +1,29 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {createHmac} from 'node:crypto';
+import vm from 'node:vm';
+const id='00000000-0000-4000-8000-000000000001';
+async function run(name,opt={}){
+ const calls=[],finished=[],writes=[];let handler;
+ const env={SUPABASE_URL:'https://test.invalid',SUPABASE_ANON_KEY:'anon',QPAY_ENABLE_REAL_INVOICES:opt.disabled?'false':'true',QPAY_TEST_USER_ID:id,QPAY_CALLBACK_URL:'https://test.invalid/callback'};
+ const payment={invoice_id:'invoice',status:opt.status??'pending',amount_mnt:100};
+ const db={auth:{getUser:async()=>({data:{user:{id:opt.otherUser?'other':id}}})},rpc:async(n,a)=>{if(n==='meiro_create_qpay_order')return {data:id};if(n==='meiro_qpay_claim_operation')return {data:!opt.busy};if(n==='meiro_qpay_take_request_slot')return {data:!opt.budget};if(n==='meiro_finish_qpay_order'){finished.push(a.p_action);return {data:'paid'}}return {data:true}},from(table){let update;const q={select(){return q},eq(){return q},is(){return q},update(v){update=v;writes.push(v);return q},insert:async()=>({error:false}),then(resolve){resolve({error:false})},async maybeSingle(){if(table==='orders')return {data:{status:'pending_payment',payment_provider:'qpay'}};if(update?.invoice_requested_at)return {data:opt.duplicate?null:payment};return {data:payment}},async single(){return {data:{...payment,...update},error:opt.saveFail}}};return q}};
+ const caller={rpc:async n=>({data:opt.denied?null:n==='meiro_is_admin_account'?true:[],error:opt.denied})};
+ const source=stripTypeScriptTypes(readFileSync(new URL('../supabase/functions/'+name+'/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/,''));
+ vm.runInNewContext(source,{Deno:{serve:f=>handler=f,env:{get:k=>env[k]??k}},createClient:(_,k)=>k==='anon'?caller:db,Response,Request,URL,TextEncoder,Uint8Array,AbortSignal,crypto,fetch:async(url,opts)=>{calls.push({url,method:opts.method,body:opts.body});if(opt.network)throw Error('offline');return Response.json(opt.gateway??{invoice_id:'invoice',paid:true,id:'new-invoice'})}});
+ let body=JSON.stringify({order_id:id,checkout_key:id,items:[],address:{}}),headers={Authorization:'Bearer fake'};
+ if(name==='qpay-callback'){const ts=String(Math.floor(Date.now()/1000)-(opt.stale?600:0));headers={'X-QpayGateway-Timestamp':ts,'X-QpayGateway-Signature':opt.badSignature?'0'.repeat(64):createHmac('sha256','QPAY_CALLBACK_SECRET').update(ts+'.'+body).digest('hex')};if(opt.tampered)body+=' ';}
+ const res=await handler(new Request('https://test.invalid/'+id,{method:'POST',headers,body}));
+ return {status:res.status,calls,finished,writes};
+}
+for(const [label,opt,status,paid,calls] of [
+ ['paid',{},200,true,1],['unpaid',{gateway:{invoice_id:'invoice',paid:false}},200,false,1],['wrong invoice',{gateway:{invoice_id:'other',paid:true}},502,false,1],['network',{network:true},503,false,1],['denied',{denied:true},403,false,0],['busy',{busy:true},503,false,0],['budget exhausted',{budget:true},503,false,0]
+])test('admin verification '+label,async()=>{const r=await run('qpay-admin-status',opt);assert.equal(r.status,status);assert.equal(r.calls.length,calls);assert.deepEqual(r.finished,paid?['paid']:[])});
+for(const [label,opt,status,paid,calls] of [
+ ['valid',{},200,true,1],['bad signature',{badSignature:true},401,false,0],['tampered body',{tampered:true},401,false,0],['stale',{stale:true},401,false,0],['unpaid',{gateway:{invoice_id:'invoice',paid:false}},200,false,1],['wrong invoice',{gateway:{invoice_id:'other',paid:true}},502,false,1],['network',{network:true},503,false,1],['busy',{busy:true},503,false,0]
+])test('callback '+label,async()=>{const r=await run('qpay-callback',opt);assert.equal(r.status,status);assert.equal(r.calls.length,calls);assert.deepEqual(r.finished,paid?['paid']:[])});
+for(const [label,opt,status,calls] of [
+ ['created',{},200,1],['disabled',{disabled:true},503,0],['wrong user',{otherUser:true},403,0],['duplicate claim',{duplicate:true},200,0],['network',{network:true},502,1],['missing invoice id',{gateway:{}},502,1],['save failed',{saveFail:true},500,1]
+])test('creation '+label,async()=>{const r=await run('qpay-create-invoice',opt);assert.equal(r.status,status);assert.equal(r.calls.length,calls);if(calls){const b=JSON.parse(r.calls[0].body);assert.equal(b.amount,100);assert.equal(b.description,'MEIRO-'+id)}if(status===502)assert.ok(r.writes.some(w=>w.status==='unknown'));if(opt.saveFail)assert.ok(r.writes.some(w=>w.status==='unknown'&&w.invoice_id==='new-invoice'));});
