@@ -3,6 +3,7 @@ export interface CartItem {
   productId: string;
   variantId: string | null;
   quantity: number;
+  revision?: string;
 }
 
 export interface CheckoutRequest {
