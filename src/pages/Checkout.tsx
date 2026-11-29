@@ -265,6 +265,19 @@ function CheckoutForm({ userId }: { userId: string }) {
     timer = setTimeout(tick, delay);
     return () => {active=false;clearTimeout(timer);};
   }, [realMode,qpayOrderId,qpayStatus,refreshQpay]);
+  async function cancelQpay() {
+    if (!supabase || !qpay || paymentLock.current) return;
+    if (!window.confirm("Захиалгаа цуцлах уу?")) return;
+    paymentLock.current=true;setPaymentBusy(true);setPaymentError(false);
+    try {
+      const result=await supabase.functions.invoke("qpay-cancel-invoice",{body:{order_id:qpay.order_id}});
+      if(result.error) throw result.error;
+      const status=await supabase.functions.invoke("qpay-order-status",{body:{order_id:qpay.order_id}});
+      if(status.error || !status.data?.payment) throw status.error ?? new Error("Missing payment");
+      setQpay(current=>current?.order_id===qpay.order_id?{...current,payment:status.data.payment}:current);
+    } catch {setPaymentError(true);}
+    finally {paymentLock.current=false;setPaymentBusy(false);}
+  }
   if(realMode && (restoring || restoreFailed)) return <section className="page-shell checkout-page"><h1>QPay</h1><p role="status">{restoring?"Захиалгыг шалгаж байна…":"Захиалгыг шалгаж чадсангүй."}</p>{restoreFailed && <button className="button account-secondary" onClick={()=>setRestoreRetry(v=>v+1)}>Дахин шалгах</button>}</section>;
   if(qpay) {
     const p=qpay.payment;
@@ -273,9 +286,11 @@ function CheckoutForm({ userId }: { userId: string }) {
     return <section className="page-shell checkout-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card">
       <p>Захиалга: {qpay.order_id}</p>
       {p && <p>Нийт төлөх: {formatPrice(p.amount_mnt)}</p>}
-      <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
+      <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
       {p?.status==="pending" && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
       {p?.status==="pending" && p.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
+      {p?.status==="pending" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void cancelQpay()}>Цуцлах</button>}
+      {p?.status==="cancelled" && <button className="button account-secondary" onClick={()=>{setQpay(null);checkoutKey.current=null;setRetry(v=>v+1);}}>Дахин захиалах</button>}
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
       {p?.status==="pending" && <p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>}
