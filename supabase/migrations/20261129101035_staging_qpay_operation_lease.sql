@@ -1,0 +1,5 @@
+alter table public.qpay_payments add column operation_token uuid, add column operation_until timestamptz;
+create function public.meiro_qpay_claim_operation(p_order uuid,p_token uuid) returns boolean language sql set search_path='' as $$ with claimed as (update public.qpay_payments set operation_token=p_token,operation_until=clock_timestamp()+interval '45 seconds' where order_id=p_order and status='pending' and (operation_until is null or operation_until<clock_timestamp()) returning 1) select exists(select 1 from claimed) $$;
+create function public.meiro_qpay_release_operation(p_order uuid,p_token uuid) returns void language sql set search_path='' as $$ update public.qpay_payments set operation_token=null,operation_until=null where order_id=p_order and operation_token=p_token $$;
+revoke all on function public.meiro_qpay_claim_operation(uuid,uuid),public.meiro_qpay_release_operation(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.meiro_qpay_claim_operation(uuid,uuid),public.meiro_qpay_release_operation(uuid,uuid) to service_role;
