@@ -23,6 +23,7 @@ if(result.paid!==true&&result.paid!==false)throw Error("invalid check");
 let action=result.paid?"paid":null;
 if(!action&&p.expires_at&&Date.parse(p.expires_at)<=Date.now()){
 const c=await call("DELETE");if(c.cancelled!==true)throw Error("unconfirmed cancellation");
+await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_confirmed_pending_final_check",reconciliation_since:new Date().toISOString()}).eq("order_id",p.order_id);
 result=await call("POST","/check");if(typeof result.paid!=="boolean")throw Error("invalid check");
 action=result.paid?"paid":"expired";
 }
