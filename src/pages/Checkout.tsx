@@ -282,19 +282,7 @@ function CheckoutForm({ userId }: { userId: string }) {
     timer = setTimeout(tick, delay);
     return () => {active=false;clearTimeout(timer);};
   }, [realMode,qpayOrderId,qpayStatus,refreshQpay]);
-  async function cancelQpay() {
-    if (!supabase || !qpay || paymentLock.current) return;
-    if (!window.confirm("Захиалгаа цуцлах уу?")) return;
-    paymentLock.current=true;setPaymentBusy(true);setPaymentError(false);
-    try {
-      const result=await supabase.functions.invoke("qpay-cancel-invoice",{body:{order_id:qpay.order_id}});
-      if(result.error) throw result.error;
-      const status=await supabase.functions.invoke("qpay-order-status",{body:{order_id:qpay.order_id}});
-      if(status.error || !status.data?.payment) throw status.error ?? new Error("Missing payment");
-      setQpay(current=>current?.order_id===qpay.order_id?{...current,payment:status.data.payment}:current);
-    } catch {setPaymentError(true);}
-    finally {paymentLock.current=false;setPaymentBusy(false);}
-  }
+
   const [cartCleaned,setCartCleaned]=useState(false);
   useEffect(()=>{
     if(!realMode||qpayStatus!=="paid"||!qpayOrderId||!supabase)return;
@@ -335,7 +323,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       {canPay && !!p?.bank_links?.length && <div className="account-form"><h2>Банкны аппликейшн</h2>{p.bank_links.filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link)).map((b,i)=><a key={i} className="button account-secondary" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>}
       {canPay && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
-      {p?.status==="pending" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void cancelQpay()}>Цуцлах</button>}
+      {p?.status==="pending" && <p>Төлбөр төлөхгүй бол энэ хуудсыг хааж болно. Нэхэмжлэхийн хугацаа дууссаны дараа төлбөрийн төлөвийг шалгана.</p>}
       {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
