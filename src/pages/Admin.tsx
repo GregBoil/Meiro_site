@@ -147,6 +147,7 @@ export default function Admin() {
               Хянах самбар
             </NavLink>
             <NavLink to="/admin/orders">Захиалгууд</NavLink>
+            <NavLink to="/admin/payments">Төлбөрийн удирдлага</NavLink>
             <NavLink to="/admin/products">Бүтээгдэхүүн</NavLink>
             <NavLink to="/admin/inventory">Нөөц</NavLink>
             <NavLink to="/admin/media">Медиа</NavLink>
