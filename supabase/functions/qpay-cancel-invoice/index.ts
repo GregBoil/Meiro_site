@@ -29,9 +29,12 @@ try{
 const before=await call("POST","/check");
 if(before.paid===true)return await finish("paid");
 if(before.paid!==false)return reply({error:"invalid_gateway_response"},502);
+const {error:intentError}=await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_requested",reconciliation_since:new Date().toISOString()}).eq("order_id",id);
+if(intentError)throw intentError;
 const cancelled=await call("DELETE");
 if(cancelled.cancelled!==true)return reply({error:"cancellation_unconfirmed"},503);
-await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_confirmed_pending_final_check",reconciliation_since:new Date().toISOString()}).eq("order_id",id);
+const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"bank_cancel_confirmed_pending_final_check",reconciliation_since:new Date().toISOString()}).eq("order_id",id);
+if(markerError)throw markerError;
 const after=await call("POST","/check");
 if(after.paid===true)return await finish("paid");
 if(after.paid!==false)return reply({error:"reconciliation_required"},503);
