@@ -17,6 +17,10 @@ const caller=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_A
 const {data:admin,error:adminError}=await caller.rpc("meiro_is_admin_account");
 const {data:allowed,error:allowedError}=await caller.rpc("meiro_admin_qpay_list",{p_offset:0,p_status:null,p_search:id});
 if(adminError||admin!==true||allowedError||!Array.isArray(allowed))return reply({error:"forbidden"},403);
+const auditId=crypto.randomUUID();
+const {error:auditError}=await db.from("qpay_admin_audit").insert({id:auditId,actor_id:user.id,order_id:id,action:"verify"});
+if(auditError)return reply({error:"audit_unavailable"},503);
+const run=async()=>{ 
 const {data:order,error:oe}=await db.from("orders").select("id,status,payment_provider").eq("id",id).maybeSingle();
 if(oe)return reply({error:"database_error"},500);
 if(!order||order.payment_provider!=="qpay")return reply({error:"not_found"},404);
@@ -42,4 +46,11 @@ return reply({order_status:status,payment:{...payment,status:status==="paid"?"pa
 }catch{return reply({error:"verification_unavailable"},503);}finally{await db.rpc("meiro_qpay_release_operation",{p_order:id,p_token:lease});}
 }
 return reply({order_status:order.status,payment});
+};
+let response:Response;
+try{response=await run();}catch{response=reply({error:"operation_failed"},503);}
+const body=await response.clone().json();
+const {error:logError}=await db.from("qpay_admin_audit").update({completed_at:new Date().toISOString(),http_status:response.status,outcome:body.error??body.order_status??"completed"}).eq("id",auditId);
+if(logError)return reply({error:"audit_completion_failed_refresh_status"},503);
+return response;
 });
