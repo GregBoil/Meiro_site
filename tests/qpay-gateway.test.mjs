@@ -27,3 +27,5 @@ for(const [label,opt,status,paid,calls] of [
 for(const [label,opt,status,calls] of [
  ['created',{},200,1],['disabled',{disabled:true},503,0],['wrong user',{otherUser:true},403,0],['duplicate claim',{duplicate:true},200,0],['network',{network:true},502,1],['missing invoice id',{gateway:{}},502,1],['save failed',{saveFail:true},500,1]
 ])test('creation '+label,async()=>{const r=await run('qpay-create-invoice',opt);assert.equal(r.status,status);assert.equal(r.calls.length,calls);if(calls){const b=JSON.parse(r.calls[0].body);assert.equal(b.amount,100);assert.equal(b.description,'MEIRO-'+id)}if(status===502)assert.ok(r.writes.some(w=>w.status==='unknown'));if(opt.saveFail)assert.ok(r.writes.some(w=>w.status==='unknown'&&w.invoice_id==='new-invoice'));});
+
+test('duplicate signed callback for paid invoice succeeds without bank call or lease',async()=>{const r=await run('qpay-callback',{status:'paid',busy:true});assert.equal(r.status,200);assert.equal(r.calls.length,0);assert.deepEqual(r.finished,[]);});
