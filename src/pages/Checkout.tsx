@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useCart } from "../commerce/CartProvider";
@@ -234,16 +234,37 @@ function CheckoutForm({ userId }: { userId: string }) {
     } catch { setPaymentError(true); }
     finally { paymentLock.current = false; setPaymentBusy(false); }
   }
-  async function refreshQpay() {
-    if(!supabase || !qpay || paymentLock.current) return;
-    paymentLock.current=true; setPaymentBusy(true); setPaymentError(false);
+  const qpayOrderId = qpay?.order_id;
+  const qpayStatus = qpay?.payment?.status;
+  const refreshQpay = useCallback(async () => {
+    if (!supabase || !qpayOrderId || paymentLock.current) return false;
+    paymentLock.current = true;
+    setPaymentBusy(true);
     try {
-      const result=await supabase.functions.invoke("qpay-order-status",{body:{order_id:qpay.order_id}});
-      if(result.error) throw result.error;
-      setQpay({...qpay,payment:result.data.payment});
-    } catch {setPaymentError(true);}
+      const result = await supabase.functions.invoke("qpay-order-status", {body:{order_id:qpayOrderId}});
+      if (result.error || !result.data?.payment) throw result.error ?? new Error("Missing payment");
+      setQpay(current => current?.order_id === qpayOrderId ? {...current,payment:result.data.payment} : current);
+      setPaymentError(false);
+      return true;
+    } catch {setPaymentError(true); return false;}
     finally {paymentLock.current=false;setPaymentBusy(false);}
-  }
+  }, [qpayOrderId]);
+  useEffect(() => {
+    if (!realMode || !qpayOrderId || qpayStatus !== "pending") return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 5000;
+    const tick = async () => {
+      if (!active) return;
+      if (document.visibilityState === "visible") {
+        const ok = await refreshQpay();
+        delay = ok ? 5000 : Math.min(delay * 2, 60000);
+      }
+      if (active) timer = setTimeout(tick, delay);
+    };
+    timer = setTimeout(tick, delay);
+    return () => {active=false;clearTimeout(timer);};
+  }, [realMode,qpayOrderId,qpayStatus,refreshQpay]);
   if(realMode && (restoring || restoreFailed)) return <section className="page-shell checkout-page"><h1>QPay</h1><p role="status">{restoring?"Захиалгыг шалгаж байна…":"Захиалгыг шалгаж чадсангүй."}</p>{restoreFailed && <button className="button account-secondary" onClick={()=>setRestoreRetry(v=>v+1)}>Дахин шалгах</button>}</section>;
   if(qpay) {
     const p=qpay.payment;
@@ -255,8 +276,9 @@ function CheckoutForm({ userId }: { userId: string }) {
       <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
       {p?.status==="pending" && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
       {p?.status==="pending" && p.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
-      <button className="button account-secondary" disabled={paymentBusy} onClick={refreshQpay}>Төлөв шинэчлэх</button>
+      <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
+      {p?.status==="pending" && <p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>}
       <p>Төлбөрийн төлөв тодорхойгүй бол дахин төлбөр хийхгүй байна уу.</p>
       <Link to="/account">Миний бүртгэл</Link>
     </div></section>;
