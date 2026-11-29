@@ -7,6 +7,7 @@ if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
 const token=req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
 if(!token)return reply({error:"unauthorized"},401);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:{user},error:ae}=await db.auth.getUser(token);
 if(ae||!user)return reply({error:"unauthorized"},401);
 let id;try{id=(await req.json()).order_id}catch{return reply({error:"invalid_json"},400)}
@@ -19,7 +20,7 @@ const {data:p,error:pe}=await db.from("qpay_payments").select("invoice_id,status
 if(pe||!p?.invoice_id||p.status!=="pending")return reply({error:"reconciliation_required"},409);
 const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({error:"configuration_missing"},503);
 const url="https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id);
-const call=async(method:string,suffix="")=>{const r=await fetch(url+suffix,{method,headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error("gateway");const b=await r.json();if(b.invoice_id!==p.invoice_id)throw Error("invoice mismatch");return b;};
+const call=async(method:string,suffix="")=>{const r=await budgetFetch(url+suffix,{method,headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error("gateway");const b=await r.json();if(b.invoice_id!==p.invoice_id)throw Error("invoice mismatch");return b;};
 const finish=async(action:string)=>{const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:p.invoice_id,p_action:action});return error?reply({error:"finalization_failed"},503):reply({order_status:data});};
 try{
 const before=await call("POST","/check");
