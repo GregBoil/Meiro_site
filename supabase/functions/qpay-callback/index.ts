@@ -16,11 +16,12 @@ if(!await crypto.subtle.verify("HMAC",key,signature,message))return reply(401);
 const id=new URL(req.url).pathname.split("/").filter(Boolean).pop()||"";
 if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply(400);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 try{
 const {data:p,error}=await db.from("qpay_payments").select("invoice_id,status").eq("order_id",id).maybeSingle();
 if(error||!p||!p.invoice_id)return reply(503);
 if(p.status==="paid")return reply(200);
-const response=await fetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+apiKey,Accept:"application/json"},signal:AbortSignal.timeout(6500),redirect:"error"});
+const response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+apiKey,Accept:"application/json"},signal:AbortSignal.timeout(6500),redirect:"error"});
 if(!response.ok)return reply(503);
 const result=await response.json();
 if(result.invoice_id!==p.invoice_id||typeof result.paid!=="boolean")return reply(502);
