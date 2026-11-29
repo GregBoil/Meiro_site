@@ -28,7 +28,7 @@ export default function Checkout() {
 }
 
 function CheckoutForm({ userId }: { userId: string }) {
-  const { items, remove } = useCart();
+  const { items, remove, changeQuantity } = useCart();
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
   type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; bank_links?: {name:string;link:string}[]};
@@ -279,6 +279,33 @@ function CheckoutForm({ userId }: { userId: string }) {
     } catch {setPaymentError(true);}
     finally {paymentLock.current=false;setPaymentBusy(false);}
   }
+  const [cartReviewDone,setCartReviewDone] = useState(false);
+  async function reviewPaidCart() {
+    if (!supabase || !qpay || qpay.payment?.status !== "paid" || paymentLock.current) return;
+    paymentLock.current=true;setPaymentBusy(true);
+    try {
+      const {data,error}=await supabase.from("order_items").select("product_id,variant_id,quantity").eq("order_id",qpay.order_id);
+      if(error) throw error;
+      const purchased=(data??[]).filter(line=>items.some(item=>item.productId===line.product_id&&item.variantId===line.variant_id));
+      if(!purchased.length){setCartReviewDone(true);return;}
+      if(!window.confirm("Төлсөн бүтээлүүдийн тоог сагснаас хасах уу?"))return;
+      if(!navigator.locks) throw new Error("Cart lock unavailable");
+      await navigator.locks.request("meiro-paid-cart-"+userId,async()=>{
+        const marker="meiro.cart.paid."+userId+"."+qpay.order_id;
+        if(localStorage.getItem(marker))return;
+        // Mark first: on interruption, retain cart rather than subtract twice.
+        localStorage.setItem(marker,"1");
+        for(const line of purchased){
+          const item=items.find(v=>v.productId===line.product_id&&v.variantId===line.variant_id);
+          if(!item)continue;
+          if(item.quantity<=line.quantity)remove(item);
+          else changeQuantity(item,item.quantity-line.quantity);
+        }
+      });
+      setCartReviewDone(true);
+    }catch{setPaymentError(true);}
+    finally{paymentLock.current=false;setPaymentBusy(false);}
+  }
   if(realMode && (restoring || restoreFailed)) return <section className="page-shell checkout-page"><h1>QPay</h1><p role="status">{restoring?"Захиалгыг шалгаж байна…":"Захиалгыг шалгаж чадсангүй."}</p>{restoreFailed && <button className="button account-secondary" onClick={()=>setRestoreRetry(v=>v+1)}>Дахин шалгах</button>}</section>;
   if(qpay) {
     const p=qpay.payment;
@@ -296,6 +323,8 @@ function CheckoutForm({ userId }: { userId: string }) {
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
       {p?.status==="pending" && <p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>}
+      {p?.status==="paid" && !cartReviewDone && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void reviewPaidCart()}>Төлсөн бүтээлүүдийг сагснаас хасах</button>}
+      {p?.status==="paid" && cartReviewDone && <p>Сагсаа шалгана уу.</p>}
       <p>Төлбөрийн төлөв тодорхойгүй бол дахин төлбөр хийхгүй байна уу.</p>
       <Link to="/account">Миний бүртгэл</Link>
     </div></section>;
