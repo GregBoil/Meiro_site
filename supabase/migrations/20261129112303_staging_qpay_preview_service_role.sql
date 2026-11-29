@@ -1,0 +1,1 @@
+do $$ declare d text; begin select pg_get_functiondef('public.meiro_checkout_preview(jsonb,text)'::regprocedure) into d; if strpos(d,'IF auth.uid() IS NULL THEN')=0 then raise exception 'Unexpected function'; end if; execute replace(d,'IF auth.uid() IS NULL THEN','IF auth.uid() IS NULL AND coalesce(auth.jwt()->>''role'','''') <> ''service_role'' THEN'); end $$;
