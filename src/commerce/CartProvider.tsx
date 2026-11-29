@@ -30,6 +30,7 @@ type CartContextType = {
   ) => string | null;
   changeQuantity: (item: CartItem, quantity: number) => void;
   remove: (item: CartItem) => void;
+  removePurchased: (snapshot: CartItem[]) => Promise<boolean>;
 };
 const CartContext = createContext<CartContextType | null>(null);
 
@@ -53,9 +54,21 @@ function AccountCartProvider({
   // Remount on account changes: never render or persist the previous user's items.
   const [items, setItems] = useState(() => (userId ? loadCart(userId) : []));
   const [storageFailed, setStorageFailed] = useState(false);
-  useEffect(() => {
-    if (userId) setStorageFailed(!saveCart(userId, items));
-  }, [userId, items]);
+  function mutate(fn: (current: CartItem[]) => CartItem[]) {
+    if (!userId) return Promise.resolve(false);
+    const apply = () => {
+      const next=fn(loadCart(userId));
+      const ok=saveCart(userId,next);
+      setStorageFailed(!ok);
+      if(ok)setItems(next);
+      return ok;
+    };
+    return navigator.locks ? navigator.locks.request(cartStorageKey(userId),apply) : Promise.resolve(apply());
+  }
+  async function removePurchased(snapshot: CartItem[]) {
+    if(!navigator.locks)return false;
+    return mutate(current=>current.filter(item=>!snapshot.some(line=>!!line.revision && line.revision===item.revision && line.productId===item.productId && line.variantId===item.variantId && line.quantity===item.quantity)));
+  }
   useEffect(() => {
     if (!userId) return;
     function sync(event: StorageEvent) {
@@ -88,8 +101,8 @@ function AccountCartProvider({
       existing + quantity > limit
     )
       return `Сагсанд хамгийн ихдээ ${limit} ширхэг нэмэх боломжтой.`;
-    setItems((current) =>
-      addCartItem(current, {
+    void mutate((current) =>
+      (current.find(item=>item.productId===product.id&&item.variantId===variant.id)?.quantity??0)+quantity>limit ? current : addCartItem(current, {
         productId: product.id,
         variantId: variant.id,
         quantity,
@@ -99,13 +112,13 @@ function AccountCartProvider({
   }
   function changeQuantity(item: CartItem, quantity: number) {
     if (!userId) return;
-    setItems((current) =>
+    void mutate((current) =>
       changeCartQuantity(current, item.productId, item.variantId, quantity),
     );
   }
   function remove(item: CartItem) {
     if (!userId) return;
-    setItems((current) =>
+    void mutate((current) =>
       current.filter(
         (v) =>
           !(v.productId === item.productId && v.variantId === item.variantId),
@@ -121,6 +134,7 @@ function AccountCartProvider({
         add,
         changeQuantity,
         remove,
+        removePurchased,
       }}
     >
       {children}
