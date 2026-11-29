@@ -1,0 +1,16 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+const source=readFileSync(new URL('../src/commerce/cart.ts',import.meta.url),'utf8');
+const {normalizeCart,addCartItem,changeCartQuantity,removePurchasedLines,loadCart,saveCart}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source)).toString('base64'));
+const item=(id,quantity=1)=>({productId:id,variantId:id+'-variant',quantity});
+const initial=()=>normalizeCart([item('a'),item('b')]);
+test('unchanged purchased cart is cleared',()=>{const s=initial();assert.deepEqual(removePurchasedLines(s,s),[])});
+test('new product survives',()=>{const s=initial();const c=addCartItem(s,item('c'));assert.deepEqual(removePurchasedLines(c,s),[c[2]])});
+test('extra unit of same product protects entire modified line',()=>{const s=initial();const c=addCartItem(s,item('a'));assert.notEqual(c[0].revision,s[0].revision);assert.deepEqual(removePurchasedLines(c,s),[c[0]]);assert.equal(c[0].quantity,2)});
+test('removed and re-added product survives',()=>{const s=initial();const c=addCartItem(s.slice(1),item('a'));assert.deepEqual(removePurchasedLines(c,s),[c[1]])});
+test('duplicate confirmation preserves later additions',()=>{const s=initial();const c=addCartItem(removePurchasedLines(s,s),item('a'));assert.deepEqual(removePurchasedLines(c,s),c)});
+test('reopened browser retains revision identity',()=>{const store=new Map();globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};const s=initial();assert.equal(saveCart('user',s),true);const restored=loadCart('user');assert.deepEqual(restored,s);assert.deepEqual(removePurchasedLines(restored,JSON.parse(JSON.stringify(s))),[]);assert.deepEqual(loadCart('other'),[])});
+test('quantity change then reversal still protects line',()=>{const s=initial();const c=changeCartQuantity(changeCartQuantity(s,'a','a-variant',2),'a','a-variant',1);assert.deepEqual(removePurchasedLines(c,s),[c[0]])});
+test('missing revision never authorizes removal',()=>{const s=initial();assert.deepEqual(removePurchasedLines(s,[item('a'),item('b')]),s)});
