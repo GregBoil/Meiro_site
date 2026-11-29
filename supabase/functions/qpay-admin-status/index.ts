@@ -49,8 +49,8 @@ return reply({order_status:order.status,payment});
 };
 let response:Response;
 try{response=await run();}catch{response=reply({error:"operation_failed"},503);}
-const body=await response.clone().json();
-const {error:logError}=await db.from("qpay_admin_audit").update({completed_at:new Date().toISOString(),http_status:response.status,outcome:body.error??body.order_status??"completed"}).eq("id",auditId);
+const auditResult=await response.clone().json();
+const {error:logError}=await db.from("qpay_admin_audit").update({completed_at:new Date().toISOString(),http_status:response.status,outcome:auditResult.error??auditResult.order_status??"completed"}).eq("id",auditId);
 if(logError)return reply({error:"audit_completion_failed_refresh_status"},503);
 return response;
 });
