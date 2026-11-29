@@ -22,6 +22,9 @@ const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({error:"configuratio
 const url="https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id);
 const call=async(method:string,suffix="")=>{const r=await budgetFetch(url+suffix,{method,headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error("gateway");const b=await r.json();if(b.invoice_id!==p.invoice_id)throw Error("invoice mismatch");return b;};
 const finish=async(action:string)=>{const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:p.invoice_id,p_action:action});return error?reply({error:"finalization_failed"},503):reply({order_status:data});};
+const lease=crypto.randomUUID();
+const {data:claimed,error:leaseError}=await db.rpc("meiro_qpay_claim_operation",{p_order:id,p_token:lease});
+if(leaseError||!claimed)return reply({error:"verification_busy"},503);
 try{
 const before=await call("POST","/check");
 if(before.paid===true)return await finish("paid");
@@ -32,5 +35,5 @@ const after=await call("POST","/check");
 if(after.paid===true)return await finish("paid");
 if(after.paid!==false)return reply({error:"reconciliation_required"},503);
 return await finish("cancelled");
-}catch{return reply({error:"reconciliation_required"},503)}
+}catch{return reply({error:"reconciliation_required"},503)}finally{await db.rpc("meiro_qpay_release_operation",{p_order:id,p_token:lease});}
 });
