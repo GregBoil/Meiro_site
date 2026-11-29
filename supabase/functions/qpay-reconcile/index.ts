@@ -1,0 +1,29 @@
+import {createClient} from "npm:@supabase/supabase-js@2.49.4";
+Deno.serve(async req=>{
+const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
+if(req.method!=="POST")return reply({},405);
+const secret=Deno.env.get("QPAY_CRON_SECRET");
+if(!secret||secret.length<32||req.headers.get("x-cron-secret")!==secret)return reply({},401);
+const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({},503);
+const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at").eq("status","pending").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(5);
+if(error)return reply({error:"database_error"},500);
+let paid=0,expired=0,failed=0;
+for(const p of rows??[]){
+try{
+const {error:e}=await db.from("qpay_payments").update({last_checked_at:new Date().toISOString()}).eq("order_id",p.order_id);if(e)throw e;
+const url="https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id);
+const call=async(method:string,suffix="")=>{const r=await fetch(url+suffix,{method,headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error("gateway");const b=await r.json();if(b.invoice_id!==p.invoice_id)throw Error("invoice mismatch");return b;};
+let result=await call("POST","/check");
+if(result.paid!==true&&result.paid!==false)throw Error("invalid check");
+let action=result.paid?"paid":null;
+if(!action&&p.expires_at&&Date.parse(p.expires_at)<=Date.now()){
+const c=await call("DELETE");if(c.cancelled!==true)throw Error("unconfirmed cancellation");
+result=await call("POST","/check");if(typeof result.paid!=="boolean")throw Error("invalid check");
+action=result.paid?"paid":"expired";
+}
+if(action){const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:p.order_id,p_invoice:p.invoice_id,p_action:action});if(error)throw error;if(data==="paid")paid++;if(data==="expired")expired++;}
+}catch{failed++;}
+}
+return reply({checked:rows?.length??0,paid,expired,failed});
+});
