@@ -7,7 +7,7 @@ if(!secret||secret.length<32||req.headers.get("x-cron-secret")!==secret)return r
 const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({},503);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
-const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at").eq("status","pending").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
+const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at,reconciliation_since").eq("status","pending").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
 if(error)return reply({error:"database_error"},500);
 let paid=0,expired=0,failed=0;
 for(const p of rows??[]){
@@ -24,10 +24,10 @@ let action=result.paid?"paid":null;
 if(!action&&p.expires_at&&Date.parse(p.expires_at)+90000<=Date.now()){
 // Only explicit terminal bank status is sufficient to release stock.
 if(result.invoice_status==="EXPIRED"&&result.paid===false)action="expired";
-else {const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"natural_expiry_unconfirmed",reconciliation_since:new Date().toISOString()}).eq("order_id",p.order_id);if(markerError)throw markerError;}
+else {const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"natural_expiry_unconfirmed",reconciliation_since:p.reconciliation_since??new Date().toISOString()}).eq("order_id",p.order_id);if(markerError)throw markerError;}
 }
 if(action){const {data,error}=await db.rpc("meiro_finish_qpay_order",{p_order:p.order_id,p_invoice:p.invoice_id,p_action:action});if(error)throw error;if(data==="paid")paid++;if(data==="expired")expired++;}
-}catch{failed++;}finally{await db.rpc("meiro_qpay_release_operation",{p_order:p.order_id,p_token:lease});}
+}catch{failed++;if(p.expires_at&&Date.parse(p.expires_at)+90000<=Date.now()){const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"natural_expiry_check_failed",reconciliation_since:p.reconciliation_since??new Date().toISOString()}).eq("order_id",p.order_id).eq("status","pending");if(markerError)console.error("QPay incident marker failed",p.order_id);}}finally{await db.rpc("meiro_qpay_release_operation",{p_order:p.order_id,p_token:lease});}
 }
 return reply({checked:rows?.length??0,paid,expired,failed});
 });
