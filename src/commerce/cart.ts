@@ -118,3 +118,7 @@ export function saveCart(userId: string, items: CartItem[]): boolean {
     return false;
   }
 }
+
+export function removePurchasedLines(current: CartItem[], snapshot: CartItem[]): CartItem[] {
+  return current.filter(item=>!snapshot.some(line=>!!line.revision && line.revision===item.revision && line.productId===item.productId && line.variantId===item.variantId && line.quantity===item.quantity));
+}
