@@ -10,6 +10,7 @@ import type { CartItem } from "./types";
 import { useAuth } from "../auth/AuthProvider";
 import {
   addCartItem,
+  removePurchasedLines,
   canPurchaseVariant,
   changeCartQuantity,
   loadCart,
@@ -67,7 +68,7 @@ function AccountCartProvider({
   }
   async function removePurchased(snapshot: CartItem[]) {
     if(!navigator.locks)return false;
-    return mutate(current=>current.filter(item=>!snapshot.some(line=>!!line.revision && line.revision===item.revision && line.productId===item.productId && line.variantId===item.variantId && line.quantity===item.quantity)));
+    return mutate(current=>removePurchasedLines(current,snapshot));
   }
   useEffect(() => {
     if (!userId) return;
