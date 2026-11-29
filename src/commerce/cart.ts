@@ -25,6 +25,7 @@ export function normalizeCart(value: unknown): CartItem[] {
     const key = JSON.stringify([item.productId, item.variantId]);
     const previous = items.get(key);
     items.set(key, {
+      revision: !previous && typeof item.revision === "string" && item.revision ? item.revision : crypto.randomUUID(),
       productId: item.productId,
       variantId: item.variantId,
       quantity: Math.min(
@@ -70,7 +71,7 @@ export function changeCartQuantity(
     return items;
   return items.map((item) =>
     item.productId === productId && item.variantId === variantId
-      ? { ...item, quantity }
+      ? { ...item, quantity, revision: crypto.randomUUID() }
       : item,
   );
 }
