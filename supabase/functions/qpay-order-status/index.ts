@@ -18,5 +18,20 @@ if(!order||order.payment_provider!=="qpay")return reply({error:"not_found"},404)
 const {data:payment,error:pe}=await db.from("qpay_payments").select("invoice_id,amount_mnt,status,qr_image,payment_url,expires_at").eq("order_id",id).maybeSingle();
 if(pe)return reply({error:"database_error"},500);
 if(!payment)return reply({error:"not_found"},404);
+if(order.status==="pending_payment" && payment.invoice_id && payment.status==="pending"){
+const key=Deno.env.get("QPAY_API_KEY");
+if(!key)return reply({error:"configuration_missing"},503);
+try{
+const response=await fetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(payment.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(7000),redirect:"error"});
+if(!response.ok)return reply({error:"verification_unavailable"},503);
+const result=await response.json();
+if(result.invoice_id!==payment.invoice_id||typeof result.paid!=="boolean")return reply({error:"invalid_gateway_response"},502);
+if(result.paid===true){
+const {data:status,error}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:payment.invoice_id,p_action:"paid"});
+if(error)return reply({error:"finalization_failed"},500);
+return reply({order_status:status,payment:{...payment,status:status==="paid"?"paid":payment.status}});
+}
+}catch{return reply({error:"verification_unavailable"},503);}
+}
 return reply({order_status:order.status,payment});
 });
