@@ -7,6 +7,7 @@ if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
 const token=req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
 if(!token)return reply({error:"unauthorized"},401);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:{user},error:authError}=await db.auth.getUser(token);
 if(authError||!user)return reply({error:"unauthorized"},401);
 let body;try{body=await req.json()}catch{return reply({error:"invalid_json"},400)}
@@ -22,7 +23,7 @@ if(order.status==="pending_payment" && payment.invoice_id && payment.status==="p
 const key=Deno.env.get("QPAY_API_KEY");
 if(!key)return reply({error:"configuration_missing"},503);
 try{
-const response=await fetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(payment.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(7000),redirect:"error"});
+const response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(payment.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(7000),redirect:"error"});
 if(!response.ok)return reply({error:"verification_unavailable"},503);
 const result=await response.json();
 if(result.invoice_id!==payment.invoice_id||typeof result.paid!=="boolean")return reply({error:"invalid_gateway_response"},502);
