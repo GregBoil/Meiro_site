@@ -327,19 +327,23 @@ function CheckoutForm({ userId }: { userId: string }) {
     banks.sort((a,b)=>rank(a.name)-rank(b.name));
     return <section className="page-shell checkout-page qpay-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card qpay-card">
       <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>Нийт төлөх</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
-      <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":p?.status==="pending"?(canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"):"Төлбөрийн мэдээллийг шалгаж байна"}</p>
+      <div className={`qpay-status ${p?.status==="paid"?"qpay-status-paid":canPay?"qpay-status-active":"qpay-status-wait"}`} role="status">
+        <span className="qpay-status-symbol" aria-hidden="true">{p?.status==="paid"?"✓":canPay?"◷":"!"}</span>
+        <div><strong>{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
+        <p>{p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
+      </div>
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
         {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
       </div>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
-      {p?.status==="pending" && <p>Төлбөр төлөхгүй бол энэ хуудсыг хааж болно. Нэхэмжлэхийн хугацаа дууссаны дараа төлбөрийн төлөвийг шалгана.</p>}
+      {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
       {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
-      {p?.status==="pending" && <><p>Төлбөрийн төлөвийг автоматаар шалгаж байна.</p>{remaining!==null&&remaining>0?null:<p role="status">Төлбөрийн хугацаа дууссан эсвэл тодорхойгүй байна. Банкны баталгаажуулалтыг хүлээнэ үү.</p>}</>}
+
       {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа. Өөрчилсөн бүтээлүүдээ шалгана уу.":"Сагсаа шалгана уу. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
-      <p>Төлбөрийн төлөв тодорхойгүй бол дахин төлбөр хийхгүй байна уу.</p>
+
       <Link to="/account">Миний бүртгэл</Link>
     </div></section>;
   }
