@@ -17,7 +17,10 @@ import {
   type AddressSource,
 } from "../services/orders";
 
+import "./QpayCheckout.css";
+
 export default function Checkout() {
+  const [showAllBanks,setShowAllBanks]=useState(false);
   const { session } = useAuth();
   return (
     <RequireUser>
@@ -33,7 +36,7 @@ function CheckoutForm({ userId }: { userId: string }) {
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
-  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string}[]};
+  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
   const [qpay, setQpay] = useState<{order_id: string; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -318,12 +321,18 @@ function CheckoutForm({ userId }: { userId: string }) {
     const p=qpay.payment;
     const raw=p?.qr_image?.replace(/^data:image\/png;base64,/,"") ?? "";
     const qr=/^[A-Za-z0-9+/]+={0,2}$/.test(raw)&&raw.startsWith("iVBOR")?"data:image/png;base64,"+raw:null;
-    return <section className="page-shell checkout-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card">
+    const banks=(p?.bank_links??[]).filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link));
+    const priority=["khan bank","social pay","state bank","trade and development bank","xac bank","qpay wallet"];
+    const rank=(name:string)=>{const n=priority.findIndex(v=>name.toLowerCase().includes(v));return n<0?99:n;};
+    banks.sort((a,b)=>rank(a.name)-rank(b.name));
+    return <section className="page-shell checkout-page qpay-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card qpay-card">
       <p>Захиалга: {qpay.order_id}</p>
       {p && <p>Нийт төлөх: {formatPrice(p.amount_mnt)}</p>}
       <p role="status">{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":p?.status==="pending"?"Төлбөр хүлээгдэж байна":"Төлбөрийн мэдээллийг шалгаж байна"}</p>
-      {canPay && !!p?.bank_links?.length && <div className="account-form"><h2>Банкны аппликейшн</h2>{p.bank_links.filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link)).map((b,i)=><a key={i} className="button account-secondary" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>}
-      {canPay && qr && <img src={qr} alt="QPay QR код" width={240} height={240}/>}
+      {canPay && <div className="qpay-layout">
+        {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
+        {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
+      </div>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p>Төлбөр төлөхгүй бол энэ хуудсыг хааж болно. Нэхэмжлэхийн хугацаа дууссаны дараа төлбөрийн төлөвийг шалгана.</p>}
       {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
