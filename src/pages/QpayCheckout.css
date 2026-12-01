@@ -1,0 +1,10 @@
+.qpay-page{padding-block:clamp(2rem,5vw,4rem)}
+.qpay-card{max-width:900px;margin-inline:auto;display:grid;gap:1rem;overflow-wrap:anywhere}
+.qpay-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:start}
+.qpay-qr,.qpay-apps{display:grid;gap:1rem;min-width:0}
+.qpay-qr{justify-items:center;text-align:center}
+.qpay-qr img{max-width:100%;height:auto;background:white;padding:12px;box-sizing:content-box}
+.qpay-bank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.qpay-bank{display:flex;align-items:center;justify-content:center;text-align:center;min-height:64px;padding:.65rem;border:1px solid #ded6cf;border-radius:8px;color:#211d1c;background:#fff;text-decoration:none;font-size:.9rem}
+.qpay-bank:hover,.qpay-bank:focus-visible{border-color:#7d6963;background:#f7f3ed}
+@media(max-width:640px){.qpay-layout{grid-template-columns:1fr;gap:1.25rem}.qpay-apps{order:-1}}
