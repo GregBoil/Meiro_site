@@ -32,12 +32,17 @@ export default defineConfig(({ mode }) => {
       },
     ],
     envPrefix: [],
-    define: Object.fromEntries(
-      Object.entries(env).map(([name, value]) => [
-        `import.meta.env.${name}`,
-        JSON.stringify(value),
-      ]),
-    ),
+    define: {
+      ...Object.fromEntries(
+        Object.entries(env).map(([name, value]) => [
+          `import.meta.env.${name}`,
+          JSON.stringify(value),
+        ]),
+      ),
+      "import.meta.env.VITE_QPAY_TEST_MODE": JSON.stringify(
+        process.env.VITE_QPAY_TEST_MODE === "true" ? "true" : "false",
+      ),
+    },
     base: mode === "github-pages" ? "/Meiro_site/" : "/",
     build: { sourcemap: false },
   };
