@@ -28,10 +28,12 @@ if(cl)return reply({error:"database_error",order_id:id},500);
 if(!claim){const {data:p,error:e}=await db.from("qpay_payments").select(fields).eq("order_id",id).maybeSingle();return reply({order_id:id,payment:p},e?500:200)}
 let requestedAt=Date.now();
 let response:Response|undefined;let result:any;
+let diagnostic="no_response";
 for(let attempt=0;attempt<2;attempt++){
  requestedAt=Date.now();
- response=undefined;result=undefined;
- try{response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices",{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+cfg.QPAY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({merchant_id:cfg.QPAY_MERCHANT_ID,amount:claim.amount_mnt,description:"MEIRO-"+id,callback_url:callback.href.replace(/\/$/,"")+"/"+id,expires_in_days:1,bank_accounts:[{bank_code:cfg.QPAY_BANK_CODE,account_number:cfg.QPAY_ACCOUNT_NUMBER,iban_number:cfg.QPAY_IBAN,account_name:cfg.QPAY_ACCOUNT_NAME,is_default:true}]}),signal:AbortSignal.timeout(15000)});result=await response.json()}catch{}
+ response=undefined;result=undefined;diagnostic="no_response";
+ try{response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices",{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+cfg.QPAY_API_KEY,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({merchant_id:cfg.QPAY_MERCHANT_ID,amount:claim.amount_mnt,description:"MEIRO-"+id,callback_url:callback.href.replace(/\/$/,"")+"/"+id,expires_in_days:1,bank_accounts:[{bank_code:cfg.QPAY_BANK_CODE,account_number:cfg.QPAY_ACCOUNT_NUMBER,iban_number:cfg.QPAY_IBAN,account_name:cfg.QPAY_ACCOUNT_NAME,is_default:true}]}),signal:AbortSignal.timeout(15000)});diagnostic="http_"+response.status;result=await response.json();if(response.ok&&!(typeof result?.id==="string"&&result.id))diagnostic="missing_invoice_id";}catch(e){diagnostic=response?"http_"+response.status+"_invalid_json":e instanceof Error&&e.message==="QPay request budget exhausted"?"budget_exhausted":e instanceof Error&&["TimeoutError","AbortError"].includes(e.name)?"timeout":"network_error";}
+ console.info("QPay invoice attempt",JSON.stringify({order_id:id,attempt:attempt+1,http_status:response?.status??null,diagnostic,response_type:result===null?"null":Array.isArray(result)?"array":typeof result,has_id:typeof result?.id==="string"&&!!result.id,has_data:!!result?.data,has_error:!!result?.error,has_errors:!!result?.errors,has_qr:typeof result?.qr_image==="string"}));
  if(response?.ok&&typeof result?.id==="string"&&result.id)break;
  // Never retry a known invoice or a definitive HTTP rejection.
  if(typeof result?.id==="string"&&result.id)break;
