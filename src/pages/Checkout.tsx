@@ -20,7 +20,6 @@ import {
 import "./QpayCheckout.css";
 
 export default function Checkout() {
-  const [showAllBanks,setShowAllBanks]=useState(false);
   const { session } = useAuth();
   return (
     <RequireUser>
@@ -32,6 +31,7 @@ export default function Checkout() {
 }
 
 function CheckoutForm({ userId }: { userId: string }) {
+  const [showAllBanks, setShowAllBanks] = useState(false);
   const { items, remove, removePurchased } = useCart();
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
