@@ -45,18 +45,20 @@ function CheckoutForm({ userId }: { userId: string }) {
     setRestoring(true); setRestoreFailed(false);
     void (async () => {
       try {
-        const savedKey=localStorage.getItem(recoveryKey);
+        const storedKey=localStorage.getItem(recoveryKey);
+        const savedKey=storedKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storedKey) ? storedKey : null;
         const pending=await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
         if(pending.error)throw pending.error;
         const {data,error}=pending.data?pending:savedKey?await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("checkout_key",savedKey).maybeSingle():pending;
         if(active && data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
         if(error) throw error;
+        if(active) setRestoreFailed(false);
         if(data) {
           const result = await db.functions.invoke("qpay-order-status",{body:{order_id:data.id}});
           if(result.error) throw result.error;
           if(active) setQpay({order_id:data.id,payment:result.data.payment});
         }
-      } catch {if(active) setRestoreFailed(true);}
+      } catch (error) {if(active) { console.warn("QPay recovery failed", error instanceof Error ? error.name : (error as {code?:string})?.code ?? "unknown"); setRestoreFailed(true); }}
       finally {if(active) setRestoring(false);}
     })();
     return ()=>{active=false;};
@@ -221,7 +223,7 @@ function CheckoutForm({ userId }: { userId: string }) {
         if(!localStorage.getItem(snapshotKey))localStorage.setItem(snapshotKey,JSON.stringify(items));
         localStorage.setItem(recoveryKey,checkoutKey.current);
         const result = await supabase.functions.invoke("qpay-create-invoice",{body:{checkout_key:checkoutKey.current,items,address}});
-        if(result.error) {setRestoreFailed(true); throw result.error;}
+        if(result.error) {setRestoreRetry(v=>v+1); throw result.error;}
         setQpay(result.data);
         return;
       }
