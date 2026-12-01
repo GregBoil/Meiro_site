@@ -32,6 +32,7 @@ if(!response.ok)return reply(503);
 const result=await response.json();
 if(result.invoice_id!==p.invoice_id||typeof result.paid!=="boolean")return reply(502);
 if(!result.paid)return reply(200);
+if(p.status==="expired"){const {data,error}=await db.rpc("meiro_qpay_record_late_payment",{p_order:id,p_invoice:p.invoice_id});return reply(error||!data?503:200);}
 const {data:status,error:e}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:p.invoice_id,p_action:"paid"});
 if(e||status!=="paid")return reply(503);
 return reply(200);
