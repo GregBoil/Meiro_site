@@ -322,8 +322,8 @@ function CheckoutForm({ userId }: { userId: string }) {
     const raw=p?.qr_image?.replace(/^data:image\/png;base64,/,"") ?? "";
     const qr=/^[A-Za-z0-9+/]+={0,2}$/.test(raw)&&raw.startsWith("iVBOR")?"data:image/png;base64,"+raw:null;
     const banks=(p?.bank_links??[]).filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link));
-    const priority=["khan bank","social pay","state bank","trade and development bank","xac bank","qpay wallet"];
-    const rank=(name:string)=>{const n=priority.findIndex(v=>name.toLowerCase().includes(v));return n<0?99:n;};
+    const priority=[["khanbank","хаанбанк"],["socialpay","golomt","голомт"],["statebank","төрийнбанк"],["tradeanddevelopmentbank","tdb","ххб"],["xacbank","khasbank","хасбанк"],["qpaywallet","qpay"]];
+    const rank=(name:string)=>{const normalized=name.toLowerCase().replace(/[\s_-]/g,"");const n=priority.findIndex(group=>group.some(v=>normalized.includes(v)));return n<0?99:n;};
     banks.sort((a,b)=>rank(a.name)-rank(b.name));
     return <section className="page-shell checkout-page qpay-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card qpay-card">
       <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>Нийт төлөх</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
@@ -334,7 +334,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       </div>
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
-        {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer">{b.name}</a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
+        {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer"><span className="qpay-bank-name">{b.name}</span></a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
       </div>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
