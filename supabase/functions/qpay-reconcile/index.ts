@@ -22,6 +22,8 @@ let result=await call("POST","/check");
 if(result.paid!==true&&result.paid!==false)throw Error("invalid check");
 let action=result.paid?"paid":null;
 if(!action&&p.expires_at&&Date.parse(p.expires_at)+90000<=Date.now()){
+const bankStatus=typeof result.invoice_status==="string"&&/^[A-Za-z0-9_-]{1,32}$/.test(result.invoice_status)?result.invoice_status:"missing_or_unrecognized";
+console.info("QPay expiry diagnostic",JSON.stringify({order_id:p.order_id,paid:result.paid,invoice_status:bankStatus}));
 // Only explicit terminal bank status is sufficient to release stock.
 if(result.invoice_status==="EXPIRED"&&result.paid===false)action="expired";
 else {const {error:markerError}=await db.from("qpay_payments").update({reconciliation_reason:"natural_expiry_unconfirmed",reconciliation_since:p.reconciliation_since??new Date().toISOString()}).eq("order_id",p.order_id);if(markerError)throw markerError;}
