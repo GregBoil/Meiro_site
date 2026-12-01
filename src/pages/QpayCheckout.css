@@ -13,3 +13,13 @@
 .qpay-reference{font-size:.75rem;color:#7d6963;overflow-wrap:anywhere}
 .qpay-amount{display:block;font-size:clamp(2rem,5vw,3rem);line-height:1.2;color:#211d1c}
 .qpay-countdown{font-variant-numeric:tabular-nums;color:#7d6963;font-weight:600}
+
+.qpay-page>h1,.qpay-page>.eyebrow{text-align:center}
+.qpay-status{display:flex;align-items:flex-start;gap:.85rem;padding:1rem;border:1px solid #ded6cf;border-radius:8px;background:#f7f3ed;color:#211d1c}
+.qpay-status-symbol{display:grid;place-items:center;flex:0 0 2rem;height:2rem;border:1px solid currentColor;border-radius:50%;font-size:1.1rem}
+.qpay-status-paid{border-color:#738a6e;background:#f2f5ef}
+.qpay-status-paid .qpay-status-symbol{color:#476344}
+.qpay-status p{margin:.25rem 0 0;font-size:.9rem;line-height:1.5}
+.qpay-note{font-size:.875rem;color:#62534e}
+.qpay-qr img{box-sizing:border-box;width:264px;max-width:100%;height:auto}
+.qpay-apps h2,.qpay-qr h2{font-size:1.15rem;margin:0}
