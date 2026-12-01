@@ -8,3 +8,8 @@
 .qpay-bank{display:flex;align-items:center;justify-content:center;text-align:center;min-height:64px;padding:.65rem;border:1px solid #ded6cf;border-radius:8px;color:#211d1c;background:#fff;text-decoration:none;font-size:.9rem}
 .qpay-bank:hover,.qpay-bank:focus-visible{border-color:#7d6963;background:#f7f3ed}
 @media(max-width:640px){.qpay-layout{grid-template-columns:1fr;gap:1.25rem}.qpay-apps{order:-1}}
+
+.qpay-summary{text-align:center;display:grid;gap:.65rem;padding-block:1rem;border-bottom:1px solid #ded6cf}
+.qpay-reference{font-size:.75rem;color:#7d6963;overflow-wrap:anywhere}
+.qpay-amount{display:block;font-size:clamp(2rem,5vw,3rem);line-height:1.2;color:#211d1c}
+.qpay-countdown{font-variant-numeric:tabular-nums;color:#7d6963;font-weight:600}
