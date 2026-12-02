@@ -281,6 +281,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
   }
   const qpayOrderId = qpay?.order_id;
   const qpayStatus = qpay?.payment?.status;
+  const refunded = qpay?.payment?.reconciliation_reason === "late_payment_refunded";
   const latePayment = qpay?.payment?.reconciliation_reason === "late_payment_confirmed";
   const [clock,setClock]=useState(Date.now);
   useEffect(()=>{if(qpayStatus!=="pending")return;setClock(Date.now());const timer=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(timer);},[qpayStatus]);
@@ -301,7 +302,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     finally {paymentLock.current=false;setPaymentBusy(false);}
   }, [qpayOrderId]);
   useEffect(() => {
-    if (!realMode || !qpayOrderId || latePayment || !["pending","creating","unknown","expired"].includes(qpayStatus??"")) return;
+    if (!realMode || !qpayOrderId || (latePayment || refunded) || !["pending","creating","unknown","expired"].includes(qpayStatus??"")) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let delay = qpayStatus==="expired" ? 60000 : 5000;
@@ -315,7 +316,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     };
     timer = setTimeout(tick, delay);
     return () => {active=false;clearTimeout(timer);};
-  }, [realMode,qpayOrderId,qpayStatus,latePayment,refreshQpay]);
+  }, [realMode,qpayOrderId,qpayStatus,latePayment,refunded,refreshQpay]);
 
   const [cartCleaned,setCartCleaned]=useState(false);
   useEffect(()=>{
@@ -358,8 +359,8 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
       <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>{p.status==="paid"?"Төлсөн дүн":"Нийт төлөх"}</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
       <div className={`qpay-status ${p?.status==="paid"?"qpay-status-paid":canPay?"qpay-status-active":"qpay-status-wait"}`} role="status">
         <span className="qpay-status-symbol" aria-hidden="true">{p?.status==="paid"?"✓":canPay?"◷":"!"}</span>
-        <div><strong>{latePayment?"Төлбөр хүлээн авсан. Захиалгыг нягталж байна.":p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
-        <p>{latePayment?"Төлбөр хугацаа дууссаны дараа баталгаажсан. Дахин төлбөр хийхгүй байна уу. Бид захиалгыг нягталж байна.":p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
+        <div><strong>{refunded?"Буцаан олголт бүртгэгдсэн":latePayment?"Төлбөр хүлээн авсан. Захиалгыг нягталж байна.":p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
+        <p>{refunded?"Таны төлбөрийн буцаан олголтыг бүртгэсэн байна.":latePayment?"Төлбөр хугацаа дууссаны дараа баталгаажсан. Дахин төлбөр хийхгүй байна уу. Бид захиалгыг нягталж байна.":p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
       </div>
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
