@@ -34,9 +34,9 @@ function AccountShell({
           Бүтээлүүдтэй танилцах →
         </Link>
         {showOrders && (
-          <Link className="button button-primary" to="/account/orders" style={{display:"flex", alignItems:"center", justifyContent:"space-between", gap:"1.5rem", marginTop:"2rem", padding:"1.25rem", width:"100%", maxWidth:"28rem", boxSizing:"border-box", textAlign:"left", whiteSpace:"normal"}}>
-            <span><strong>Миний захиалгууд</strong><small style={{display:"block", marginTop:"0.4rem", fontWeight:400}}>Захиалгын түүх, төлөвөө харах</small></span>
-            <span aria-hidden="true">→</span>
+          <Link className="button button-primary" to="/account/orders" style={{display:"flex", alignItems:"center", justifyContent:"space-between", gap:"1.5rem", marginTop:"2rem", padding:"1.25rem", width:"100%", maxWidth:"28rem", boxSizing:"border-box", textAlign:"left", whiteSpace:"normal", background:"#211D1C", color:"#F7F3ED", borderColor:"#211D1C", fontSize:"1.25rem", lineHeight:1.4}}>
+            <span><strong>Миний захиалгууд</strong><small style={{display:"block", marginTop:"0.4rem", fontWeight:400, fontSize:"1rem"}}>Захиалгын түүх, төлөвөө харах</small></span>
+            <span aria-hidden="true" style={{fontSize:"1.75rem"}}>→</span>
           </Link>
         )}
       </div>
