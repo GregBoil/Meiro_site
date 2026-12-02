@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import type { CartItem } from "../commerce/types";
 import { useCart } from "../commerce/CartProvider";
@@ -23,16 +23,18 @@ export default function Checkout() {
   const { session } = useAuth();
   const [params] = useSearchParams();
   const requestedOrder = params.get("order");
+  const newCheckout = params.get("new") === "1" && !requestedOrder;
   return (
     <RequireUser>
       {session && (
-        <CheckoutForm key={session.user.id + ":" + (requestedOrder ?? "")} userId={session.user.id} requestedOrder={requestedOrder} />
+        <CheckoutForm key={session.user.id + ":" + (requestedOrder ?? "") + ":" + newCheckout} userId={session.user.id} requestedOrder={requestedOrder} newCheckout={newCheckout} />
       )}
     </RequireUser>
   );
 }
 
-function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrder: string | null }) {
+function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string; requestedOrder: string | null; newCheckout: boolean }) {
+  const navigate = useNavigate();
   const [showAllBanks, setShowAllBanks] = useState(false);
   const { items, remove, removePurchased } = useCart();
   const recoveryKey = "meiro.qpay.checkout."+userId;
@@ -53,12 +55,19 @@ function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrd
         const storedKey=localStorage.getItem(recoveryKey);
         const savedKey=storedKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storedKey) ? storedKey : null;
         if(requestedOrder && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedOrder)) throw new Error("Invalid order");
-        const pending=requestedOrder ? await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("id",requestedOrder).maybeSingle() : await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
+        const pending=requestedOrder ? await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("id",requestedOrder).maybeSingle() : await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
         if(pending.error)throw pending.error;
         if(requestedOrder && !pending.data)throw new Error("Order unavailable");
-        const {data,error}=pending.data?pending:savedKey?await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("checkout_key",savedKey).maybeSingle():pending;
-        if(active && data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
+        const {data,error}=pending.data?pending:savedKey?await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("checkout_key",savedKey).maybeSingle():pending;
         if(error) throw error;
+        if(!active)return;
+        if(newCheckout && data && ["paid","preparing","ready_to_ship","shipped","delivered","expired","cancelled"].includes(data.status)) {
+          if(localStorage.getItem(recoveryKey)===data.checkout_key)localStorage.removeItem(recoveryKey);
+          checkoutKey.current=null;
+          setQpay(null);
+          return;
+        }
+        if(data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
         if(active) setRestoreFailed(false);
         if(data) {
           const result = await db.functions.invoke("qpay-order-status",{body:{order_id:data.id}});
@@ -69,7 +78,7 @@ function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrd
       finally {if(active) setRestoring(false);}
     })();
     return ()=>{active=false;};
-  },[realMode,userId,restoreRetry,recoveryKey,requestedOrder]);
+  },[realMode,userId,restoreRetry,recoveryKey,requestedOrder,newCheckout]);
   useEffect(()=>{if(!realMode)return;const sync=(e:StorageEvent)=>{if(e.key===recoveryKey&&!paymentLock.current)setRestoreRetry(v=>v+1);};window.addEventListener("storage",sync);return()=>window.removeEventListener("storage",sync);},[realMode,recoveryKey]);
   const checkoutKey = useRef<string | null>(null);
   const [payment, setPayment] = useState<{id: string; total_mnt: number; status: string; reservation_expires_at: string} | null>(null);
@@ -232,6 +241,7 @@ function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrd
         const result = await supabase.functions.invoke("qpay-create-invoice",{body:{checkout_key:checkoutKey.current,items,address}});
         if(result.error) {setRestoreRetry(v=>v+1); throw result.error;}
         setQpay(result.data);
+        if(newCheckout && result.data?.order_id) navigate(`/checkout?order=${encodeURIComponent(result.data.order_id)}`, {replace:true});
         return;
       }
       const { data: id, error } = await supabase.rpc("meiro_create_mock_order", {p_items: items, p_address: address, p_key: checkoutKey.current});
@@ -343,7 +353,7 @@ function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrd
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
       {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
-      <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
+      {p?.status!=="paid" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>}
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
 
       {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа.":"Сагсаа шалгана уу. Төлсөн бүтээл үлдсэн байж болзошгүй. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
