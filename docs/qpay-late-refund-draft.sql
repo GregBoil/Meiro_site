@@ -18,7 +18,7 @@ create unique index qpay_late_refund_reference_unique on public.qpay_late_resolu
 
 create function public.meiro_admin_record_late_refund(p_order uuid,p_reference text,p_justification text)
 returns boolean language plpgsql security definer set search_path to '' as $f$
-declare uid uuid:=auth.uid(); customer uuid; amount bigint; reason text; payment_status text;
+declare uid uuid:=auth.uid(); customer uuid; amount bigint; reason text; payment_status text; o public.orders%rowtype; invoice text;
 begin
  if uid is null or not public.is_meiro_admin() or coalesce(auth.jwt()->>'aal','') <> 'aal2' then
   raise exception 'Access denied' using errcode='42501';
@@ -29,9 +29,11 @@ begin
  select user_id into customer from public.orders where id=p_order;
  if not found then raise exception 'Order unavailable'; end if;
  perform pg_advisory_xact_lock(hashtextextended(customer::text,0));
- select p.amount_mnt,p.reconciliation_reason,p.status into amount,reason,payment_status
+ select * into o from public.orders where id=p_order for update;
+ if not found or o.status <> 'expired' then raise exception 'Order not expired'; end if;
+ select p.amount_mnt,p.reconciliation_reason,p.status,p.invoice_id into amount,reason,payment_status,invoice
  from public.qpay_payments p where p.order_id=p_order for update;
- if not found or payment_status <> 'expired' or reason is distinct from 'late_payment_confirmed' then
+ if not found or payment_status <> 'expired' or reason is distinct from 'late_payment_confirmed' or invoice is null or btrim(invoice)='' or amount is distinct from o.total_mnt then
   raise exception 'No unresolved late payment';
  end if;
  insert into public.qpay_late_resolutions(order_id,actor_id,actor_name,resolution,amount_mnt,external_reference,justification)
