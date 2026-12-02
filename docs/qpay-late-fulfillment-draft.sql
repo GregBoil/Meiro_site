@@ -2,7 +2,7 @@
 begin;
 create function public.meiro_admin_fulfill_late_payment(p_order uuid,p_justification text)
 returns boolean language plpgsql security definer set search_path to '' as $f$
-declare uid uuid:=auth.uid(); customer uuid; o public.orders%rowtype; p public.qpay_payments%rowtype; l record; available integer; consumed integer;
+declare uid uuid:=auth.uid(); customer uuid; o public.orders%rowtype; p public.qpay_payments%rowtype; l record; available integer; consumed integer; manufacturing boolean;
 begin
  if uid is null or not public.is_meiro_admin() or coalesce(auth.jwt()->>'aal','') <> 'aal2' then raise exception 'Access denied' using errcode='42501'; end if;
  if p_justification is null or length(btrim(p_justification)) not between 1 and 1000 then raise exception 'Justification required'; end if;
@@ -28,13 +28,14 @@ begin
  select quantity_on_hand-quantity_reserved into available from public.inventory where variant_id=l.variant_id;
  consumed:=least(l.quantity,available);
  end if;
- if (not l.track_inventory or consumed<l.quantity) and (l.made_to_order is distinct from true or l.lead_time_days is null) then raise exception 'Insufficient stock or manufacturing unavailable'; end if;
+ manufacturing:=l.made_to_order is true and (not l.track_inventory or consumed<l.quantity);
+ if (l.track_inventory and consumed<l.quantity and not manufacturing) or (manufacturing and l.lead_time_days is null) then raise exception 'Insufficient stock or manufacturing unavailable'; end if;
  if consumed>0 then
  update public.inventory set quantity_on_hand=quantity_on_hand-consumed where variant_id=l.variant_id and quantity_on_hand-quantity_reserved>=consumed;
  if not found then raise exception 'Stock changed'; end if;
  insert into public.stock_movements(variant_id,quantity_change,movement_type,reference,created_by) values(l.variant_id,-consumed,'sale',p_order::text,uid);
  end if;
- update public.order_items set reserved_quantity=consumed,made_to_order=consumed<l.quantity,lead_time_days=case when consumed<l.quantity then l.lead_time_days else null end where id=l.id;
+ update public.order_items set reserved_quantity=consumed,made_to_order=manufacturing,lead_time_days=case when manufacturing then l.lead_time_days else null end where id=l.id;
  end loop;
  insert into public.qpay_late_resolutions(order_id,actor_id,actor_name,resolution,amount_mnt,justification) values(p_order,uid,(select name from public.admin_profiles where id=uid),'fulfilled',p.amount_mnt,btrim(p_justification));
  update public.orders set status='paid',paid_at=coalesce(p.verified_at,now()) where id=p_order;
