@@ -16,7 +16,7 @@ if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const {data:order,error:oe}=await db.from("orders").select("id,status,payment_provider").eq("id",id).eq("user_id",user.id).maybeSingle();
 if(oe)return reply({error:"database_error"},500);
 if(!order||order.payment_provider!=="qpay")return reply({error:"not_found"},404);
-const {data:payment,error:pe}=await db.from("qpay_payments").select("invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links").eq("order_id",id).maybeSingle();
+const {data:payment,error:pe}=await db.from("qpay_payments").select("invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links,reconciliation_reason").eq("order_id",id).maybeSingle();
 if(pe)return reply({error:"database_error"},500);
 if(!payment)return reply({error:"not_found"},404);
 if(order.status==="pending_payment" && payment.invoice_id && payment.status==="pending"){
