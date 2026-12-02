@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useState,
   type ReactNode,
@@ -55,7 +56,7 @@ function AccountCartProvider({
   // Remount on account changes: never render or persist the previous user's items.
   const [items, setItems] = useState(() => (userId ? loadCart(userId) : []));
   const [storageFailed, setStorageFailed] = useState(false);
-  function mutate(fn: (current: CartItem[]) => CartItem[]) {
+  const mutate = useCallback((fn: (current: CartItem[]) => CartItem[]) => {
     if (!userId) return Promise.resolve(false);
     const apply = () => {
       const next=fn(loadCart(userId));
@@ -65,11 +66,17 @@ function AccountCartProvider({
       return ok;
     };
     return navigator.locks ? navigator.locks.request(cartStorageKey(userId),apply) : Promise.resolve(apply());
-  }
-  async function removePurchased(snapshot: CartItem[]) {
+  }, [userId]);
+  const removePurchased = useCallback(async (snapshot: CartItem[]) => {
     if(!navigator.locks)return false;
-    return mutate(current=>removePurchasedLines(current,snapshot));
-  }
+    let remaining = false;
+    const ok = await mutate(current=>{
+      const next = removePurchasedLines(current,snapshot);
+      remaining = next.some(item=>snapshot.some(line=>line.productId===item.productId&&line.variantId===item.variantId));
+      return next;
+    });
+    return ok && !remaining;
+  }, [mutate]);
   useEffect(() => {
     if (!userId) return;
     function sync(event: StorageEvent) {
