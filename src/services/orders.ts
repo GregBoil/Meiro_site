@@ -94,6 +94,7 @@ export const orderStatuses: Record<string, string> = {
 };
 export type Order = {
   id: string;
+  payment_provider: string | null;
   status: string;
   total_mnt: number;
   created_at: string;
@@ -223,7 +224,7 @@ export async function loadOrders(userId?: string): Promise<Order[]> {
   let query = supabase
     .from("orders")
     .select(
-      "id,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number,order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order)",
+      "id,payment_provider,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number,order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order)",
     )
     .order("created_at", { ascending: false })
     .limit(100);
