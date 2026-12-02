@@ -19,6 +19,20 @@ import {
 
 import "./QpayCheckout.css";
 
+function safeBankLogo(value?: string): string | undefined {
+  if (!value || value.length > 2048) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && ["https://qpay.mn", "https://s3.qpay.mn"].includes(url.origin)) return url.href;
+  } catch { /* Keep the bank name as fallback. */ }
+}
+
+function BankLogo({logo}: {logo?: string}) {
+  const [failed, setFailed] = useState(false);
+  const src = safeBankLogo(logo);
+  return src && !failed ? <img className="qpay-bank-logo" src={src} alt="" referrerPolicy="no-referrer" onError={()=>setFailed(true)} /> : null;
+}
+
 export default function Checkout() {
   const { session } = useAuth();
   const [params] = useSearchParams();
@@ -348,7 +362,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
       </div>
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
-        {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer"><span className="qpay-bank-name">{b.name}</span></a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
+        {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer"><BankLogo key={b.logo ?? b.name} logo={b.logo}/><span className="qpay-bank-name">{b.name}</span></a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
       </div>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
