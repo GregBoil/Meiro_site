@@ -21,8 +21,9 @@ let callback:URL;try{callback=new URL(cfg.QPAY_CALLBACK_URL);if(callback.protoco
 let b;try{b=await req.json()}catch{return reply({error:"invalid_json"},400)}
 if(typeof b?.checkout_key!=="string"||!/^[0-9a-f-]{36}$/i.test(b.checkout_key)||!Array.isArray(b.items)||!b.address)return reply({error:"invalid_checkout"},400);
 const {data:id,error:ce}=await db.rpc("meiro_create_qpay_order",{p_items:b.items,p_address:b.address,p_key:b.checkout_key,p_user:user.id});
+if(ce?.message==="Unresolved late payment")return reply({error:"late_payment_unresolved"},409);
 if(ce||!id)return reply({error:"checkout_failed"},409);
-const fields="invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links";
+const fields="invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links,reconciliation_reason";
 const {data:claim,error:cl}=await db.from("qpay_payments").update({invoice_requested_at:new Date().toISOString()}).eq("order_id",id).eq("status","creating").is("invoice_requested_at",null).select(fields).maybeSingle();
 if(cl)return reply({error:"database_error",order_id:id},500);
 if(!claim){const {data:p,error:e}=await db.from("qpay_payments").select(fields).eq("order_id",id).maybeSingle();return reply({order_id:id,payment:p},e?500:200)}
