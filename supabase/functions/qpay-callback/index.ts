@@ -19,14 +19,14 @@ const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVI
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:existing,error:existingError}=await db.from("qpay_payments").select("status,reconciliation_reason").eq("order_id",id).maybeSingle();
 if(existingError)return reply(503);
-if(existing?.status==="paid"||(existing?.status==="expired"&&existing.reconciliation_reason==="late_payment_confirmed"))return reply(200);
+if(existing?.status==="paid"||(existing?.status==="expired"&&["late_payment_confirmed","late_payment_refunded"].includes(existing.reconciliation_reason??"")))return reply(200);
 const lease=crypto.randomUUID();
 const {data:claimed,error:leaseError}=await db.rpc("meiro_qpay_claim_operation",{p_order:id,p_token:lease});
 if(leaseError||!claimed)return reply(503);
 try{
 const {data:p,error}=await db.from("qpay_payments").select("invoice_id,status,reconciliation_reason").eq("order_id",id).maybeSingle();
 if(error||!p||!p.invoice_id)return reply(503);
-if(p.status==="paid"||(p.status==="expired"&&p.reconciliation_reason==="late_payment_confirmed"))return reply(200);
+if(p.status==="paid"||(p.status==="expired"&&["late_payment_confirmed","late_payment_refunded"].includes(p.reconciliation_reason??"")))return reply(200);
 const response=await budgetFetch("https://api.sutainbuyant.com/api/v1/qpay-gateway/invoices/"+encodeURIComponent(p.invoice_id)+"/check",{method:"POST",headers:{Authorization:"Bearer "+apiKey,Accept:"application/json"},signal:AbortSignal.timeout(6500),redirect:"error"});
 if(!response.ok)return reply(503);
 const result=await response.json();
