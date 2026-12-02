@@ -35,7 +35,7 @@ begin
   raise exception 'No unresolved late payment';
  end if;
  insert into public.qpay_late_resolutions(order_id,actor_id,actor_name,resolution,amount_mnt,external_reference,justification)
- values(p_order,uid,(select name from public.admin_profiles where user_id=uid),'refunded',amount,btrim(p_reference),btrim(p_justification));
+ values(p_order,uid,(select name from public.admin_profiles where id=uid),'refunded',amount,btrim(p_reference),btrim(p_justification));
  -- Preserve the original expired order and stock movements.
  update public.qpay_payments set reconciliation_reason='late_payment_refunded',updated_at=now() where order_id=p_order;
  return true;
