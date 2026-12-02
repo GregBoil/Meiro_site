@@ -310,7 +310,7 @@ function CheckoutForm({ userId }: { userId: string }) {
   },[realMode,qpayStatus,qpayOrderId,userId,recoveryKey,removePurchased]);
   function leaveCompletedPayment() {
     const key=localStorage.getItem(recoveryKey);
-    if(key)localStorage.removeItem(recoveryKey+"."+key);
+    if(key && (qpayStatus!=="paid" || cartCleaned))localStorage.removeItem(recoveryKey+"."+key);
     localStorage.removeItem(recoveryKey);
     checkoutKey.current=null;
     setQpay(null);
@@ -342,7 +342,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
 
-      {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа. Өөрчилсөн бүтээлүүдээ шалгана уу.":"Сагсаа шалгана уу. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
+      {p?.status==="paid" && <><p>{cartCleaned?"Төлсөн бүтээлүүдийг сагснаас хаслаа.":"Сагсаа шалгана уу. Төлсөн бүтээл үлдсэн байж болзошгүй. Шинээр нэмсэн бүтээлүүдийг автоматаар устгахгүй."}</p><Link to="/cart" onClick={leaveCompletedPayment}>Сагсаа шалгах</Link><Link to="/account/orders" onClick={leaveCompletedPayment}>Миний захиалгууд</Link></>}
 
       <Link to="/account">Миний бүртгэл</Link>
     </div></section>;
