@@ -112,7 +112,7 @@ export function loadCart(userId: string): CartItem[] {
 
 export function saveCart(userId: string, items: CartItem[]): boolean {
   try {
-    localStorage.setItem(cartStorageKey(userId), JSON.stringify(items));
+    localStorage.setItem(cartStorageKey(userId), JSON.stringify(normalizeCart(items)));
     return true;
   } catch {
     return false;
