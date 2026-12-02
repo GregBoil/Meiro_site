@@ -29,3 +29,8 @@
 .qpay-bank:focus-visible{outline:2px solid #7d6963;outline-offset:3px}
 .qpay-apps>.button{width:100%;white-space:normal}
 @media(max-width:640px){.qpay-card{padding:clamp(12px,4vw,24px)}.qpay-bank-grid{gap:.5rem}.qpay-bank{min-height:56px}.qpay-reference{font-size:.7rem}}
+
+.qpay-bank{gap:.65rem;justify-content:flex-start;text-align:left;min-height:72px}
+.qpay-bank-logo{width:36px;height:36px;flex:0 0 36px;object-fit:contain;border-radius:6px}
+.qpay-bank-name{font-size:.95rem}
+@media(max-width:380px){.qpay-bank{gap:.4rem;padding:.5rem}.qpay-bank-logo{width:28px;height:28px;flex-basis:28px}.qpay-bank-name{font-size:.85rem}}
