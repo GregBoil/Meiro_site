@@ -81,7 +81,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
           setQpay(null);
           return;
         }
-        if(data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
+        if(data?.checkout_key && savedKey!==data.checkout_key && (!requestedOrder || data.status==="pending_payment"))localStorage.setItem(recoveryKey,data.checkout_key);
         if(active) setRestoreFailed(false);
         if(data) {
           const result = await db.functions.invoke("qpay-order-status",{body:{order_id:data.id}});
@@ -301,21 +301,21 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     finally {paymentLock.current=false;setPaymentBusy(false);}
   }, [qpayOrderId]);
   useEffect(() => {
-    if (!realMode || !qpayOrderId || !["pending","creating","unknown"].includes(qpayStatus??"")) return;
+    if (!realMode || !qpayOrderId || latePayment || !["pending","creating","unknown","expired"].includes(qpayStatus??"")) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    let delay = 5000;
+    let delay = qpayStatus==="expired" ? 60000 : 5000;
     const tick = async () => {
       if (!active) return;
       if (document.visibilityState === "visible") {
         const ok = await refreshQpay();
-        delay = ok ? 5000 : Math.min(delay * 2, 60000);
+        delay = ok && qpayStatus!=="expired" ? 5000 : Math.min(delay * 2, 60000);
       }
       if (active) timer = setTimeout(tick, delay);
     };
     timer = setTimeout(tick, delay);
     return () => {active=false;clearTimeout(timer);};
-  }, [realMode,qpayOrderId,qpayStatus,refreshQpay]);
+  }, [realMode,qpayOrderId,qpayStatus,latePayment,refreshQpay]);
 
   const [cartCleaned,setCartCleaned]=useState(false);
   useEffect(()=>{
