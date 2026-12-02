@@ -133,7 +133,7 @@ export function OrderHistory({
 }
 
 function ManufacturingDecision({orderId, onDecided}: {orderId: string; onDecided: () => void}) {
-  const [days, setDays] = useState("");
+  const [days, setDays] = useState("7");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
