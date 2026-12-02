@@ -75,7 +75,7 @@ export function contentSecurityPolicy(supabaseUrl: string) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "style-src-elem 'self' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
-    `img-src 'self' data: blob: ${origin}`.trim(),
+    `img-src 'self' data: blob: ${origin} https://qpay.mn https://s3.qpay.mn`.trim(),
     `connect-src 'self' ${origin} ${origin.replace(/^https:/, "wss:")}`.trim(),
     "object-src 'none'",
     "base-uri 'none'",
