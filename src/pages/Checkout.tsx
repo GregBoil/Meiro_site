@@ -54,7 +54,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
-  type QPayment = {invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
+  type QPayment = {reconciliation_reason?: string | null;invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
   const [qpay, setQpay] = useState<{order_id: string; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -281,6 +281,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
   }
   const qpayOrderId = qpay?.order_id;
   const qpayStatus = qpay?.payment?.status;
+  const latePayment = qpay?.payment?.reconciliation_reason === "late_payment_confirmed";
   const [clock,setClock]=useState(Date.now);
   useEffect(()=>{if(qpayStatus!=="pending")return;setClock(Date.now());const timer=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(timer);},[qpayStatus]);
   const deadline=Date.parse(qpay?.payment?.expires_at??"");
@@ -357,8 +358,8 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
       <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>{p.status==="paid"?"Төлсөн дүн":"Нийт төлөх"}</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
       <div className={`qpay-status ${p?.status==="paid"?"qpay-status-paid":canPay?"qpay-status-active":"qpay-status-wait"}`} role="status">
         <span className="qpay-status-symbol" aria-hidden="true">{p?.status==="paid"?"✓":canPay?"◷":"!"}</span>
-        <div><strong>{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
-        <p>{p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
+        <div><strong>{latePayment?"Төлбөр хүлээн авсан. Захиалгыг нягталж байна.":p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
+        <p>{latePayment?"Төлбөр хугацаа дууссаны дараа баталгаажсан. Дахин төлбөр хийхгүй байна уу. Бид захиалгыг нягталж байна.":p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
       </div>
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
@@ -366,7 +367,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
       </div>}
       {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
-      {(p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={leaveCompletedPayment}>Дахин захиалах</button>}
+      {!latePayment && (p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={()=>{leaveCompletedPayment();navigate("/checkout?new=1",{replace:true});}}>Дахин захиалах</button>}
       {p?.status!=="paid" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>}
       {paymentError && <p role="alert">Төлөв шалгаж чадсангүй.</p>}
 
