@@ -19,6 +19,13 @@ function storage(value = null) {
   };
 }
 
+function withoutRevision(items) {
+  return items.map(({ revision, ...item }) => {
+    assert.match(revision, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    return item;
+  });
+}
+
 const product = {
   id: "one",
   isPlaceholder: false,
@@ -32,7 +39,7 @@ const product = {
 test("duplicates merge, variants remain distinct, and quantities stay bounded", () => {
   const item = { productId: "one", variantId: "brown", quantity: 2 };
   const cart = addCartItem([item], { ...item, quantity: 3 });
-  assert.deepEqual(cart, [{ ...item, quantity: 5 }]);
+  assert.deepEqual(withoutRevision(cart), [{ ...item, quantity: 5 }]);
   assert.equal(
     addCartItem(cart, { ...item, variantId: "black", quantity: 1 }).length,
     2,
@@ -51,10 +58,9 @@ test("quantity edits reject malformed values and preserve other variants", () =>
   ];
   for (const qty of [0, -1, 100, NaN, 1.5])
     assert.deepEqual(changeCartQuantity(items, "one", "brown", qty), items);
-  assert.deepEqual(changeCartQuantity(items, "one", "brown", 4), [
-    { ...items[0], quantity: 4 },
-    items[1],
-  ]);
+  const changed = changeCartQuantity(items, "one", "brown", 4);
+  assert.deepEqual(withoutRevision([changed[0]]), [{ ...items[0], quantity: 4 }]);
+  assert.deepEqual(changed.slice(1), [items[1]]);
 });
 
 test("totals use current prices rather than browser-supplied prices", () => {
@@ -130,7 +136,9 @@ test("cart survives a persistence round trip", () => {
   storage();
   const items = [{ productId: "one", variantId: null, quantity: 2 }];
   assert.equal(saveCart("client-a", items), true);
-  assert.deepEqual(loadCart("client-a"), items);
+  const loaded = loadCart("client-a");
+  assert.deepEqual(withoutRevision(loaded), items);
+  assert.deepEqual(loadCart("client-a"), loaded);
 });
 
 test("corrupt storage falls back to an empty cart", () => {
@@ -150,7 +158,7 @@ test("invalid quantities and variants are discarded", () => {
       { productId: "two", variantId: "brown", quantity: 1 },
     ]),
   );
-  assert.deepEqual(loadCart("client-a"), [
+  assert.deepEqual(withoutRevision(loadCart("client-a")), [
     { productId: "two", variantId: "brown", quantity: 1 },
   ]);
 });
@@ -182,8 +190,8 @@ test("account carts stay separate and never import the unattributed legacy cart"
   saveCart("client-a", a);
   saveCart("client-b", b);
   assert.notEqual(cartStorageKey("client-a"), cartStorageKey("client-b"));
-  assert.deepEqual(loadCart("client-a"), a);
-  assert.deepEqual(loadCart("client-b"), b);
+  assert.deepEqual(withoutRevision(loadCart("client-a")), a);
+  assert.deepEqual(withoutRevision(loadCart("client-b")), b);
   saveCart("client-b", []);
-  assert.deepEqual(loadCart("client-a"), a);
+  assert.deepEqual(withoutRevision(loadCart("client-a")), a);
 });
