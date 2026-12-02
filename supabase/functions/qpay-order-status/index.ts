@@ -13,12 +13,13 @@ if(authError||!user)return reply({error:"unauthorized"},401);
 let body;try{body=await req.json()}catch{return reply({error:"invalid_json"},400)}
 const id=body?.order_id;
 if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply({error:"invalid_order"},400);
-const {data:order,error:oe}=await db.from("orders").select("id,status,payment_provider").eq("id",id).eq("user_id",user.id).maybeSingle();
+const {data:order,error:oe}=await db.from("orders").select("id,status,payment_provider,manufacturing_lead_days,approval_payment_deadline").eq("id",id).eq("user_id",user.id).maybeSingle();
 if(oe)return reply({error:"database_error"},500);
 if(!order||order.payment_provider!=="qpay")return reply({error:"not_found"},404);
-const {data:payment,error:pe}=await db.from("qpay_payments").select("invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links,reconciliation_reason").eq("order_id",id).maybeSingle();
+const {data:payment,error:pe}=await db.from("qpay_payments").select("invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links,reconciliation_reason,invoice_requested_at").eq("order_id",id).maybeSingle();
 if(pe)return reply({error:"database_error"},500);
 if(!payment)return reply({error:"not_found"},404);
+const details={manufacturing_lead_days:order.manufacturing_lead_days,approval_payment_deadline:order.approval_payment_deadline};
 if(order.status==="pending_payment" && payment.invoice_id && payment.status==="pending"){
 const key=Deno.env.get("QPAY_API_KEY");
 if(!key)return reply({error:"configuration_missing"},503);
@@ -33,9 +34,9 @@ if(result.invoice_id!==payment.invoice_id||typeof result.paid!=="boolean")return
 if(result.paid===true){
 const {data:status,error}=await db.rpc("meiro_finish_qpay_order",{p_order:id,p_invoice:payment.invoice_id,p_action:"paid"});
 if(error)return reply({error:"finalization_failed"},500);
-return reply({order_status:status,payment:{...payment,status:status==="paid"?"paid":payment.status}});
+return reply({...details,order_status:status,payment:{...payment,status:status==="paid"?"paid":payment.status}});
 }
 }catch{return reply({error:"verification_unavailable"},503);}finally{await db.rpc("meiro_qpay_release_operation",{p_order:id,p_token:lease});}
 }
-return reply({order_status:order.status,payment});
+return reply({...details,order_status:order.status,payment});
 });

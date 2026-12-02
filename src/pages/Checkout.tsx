@@ -54,8 +54,8 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
   const recoveryKey = "meiro.qpay.checkout."+userId;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
-  type QPayment = {reconciliation_reason?: string | null;invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
-  const [qpay, setQpay] = useState<{order_id: string; payment: QPayment | null} | null>(null);
+  type QPayment = {invoice_requested_at?: string | null;reconciliation_reason?: string | null;invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
+  const [qpay, setQpay] = useState<{order_id: string; order_status: string; manufacturing_lead_days?: number | null; approval_payment_deadline?: string | null; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [restoreRetry, setRestoreRetry] = useState(0);
@@ -69,7 +69,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
         const storedKey=localStorage.getItem(recoveryKey);
         const savedKey=storedKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storedKey) ? storedKey : null;
         if(requestedOrder && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedOrder)) throw new Error("Invalid order");
-        const pending=requestedOrder ? await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("id",requestedOrder).maybeSingle() : await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
+        const pending=requestedOrder ? await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("id",requestedOrder).maybeSingle() : await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").in("status",["pending_approval","pending_payment"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
         if(pending.error)throw pending.error;
         if(requestedOrder && !pending.data)throw new Error("Order unavailable");
         const {data,error}=pending.data?pending:savedKey?await db.from("orders").select("id,checkout_key,status").eq("user_id",userId).eq("payment_provider","qpay").eq("checkout_key",savedKey).maybeSingle():pending;
@@ -81,12 +81,12 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
           setQpay(null);
           return;
         }
-        if(data?.checkout_key && savedKey!==data.checkout_key && (!requestedOrder || data.status==="pending_payment"))localStorage.setItem(recoveryKey,data.checkout_key);
+        if(data?.checkout_key && savedKey!==data.checkout_key && (!requestedOrder || ["pending_approval","pending_payment"].includes(data.status)))localStorage.setItem(recoveryKey,data.checkout_key);
         if(active) setRestoreFailed(false);
         if(data) {
           const result = await db.functions.invoke("qpay-order-status",{body:{order_id:data.id}});
           if(result.error) throw result.error;
-          if(active) setQpay({order_id:data.id,payment:result.data.payment});
+          if(active) setQpay({...result.data, order_id:data.id});
         }
       } catch (error) {if(active) { console.warn("QPay recovery failed", error instanceof Error ? error.name : (error as {code?:string})?.code ?? "unknown"); setRestoreFailed(true); }}
       finally {if(active) setRestoring(false);}
@@ -295,28 +295,49 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     try {
       const result = await supabase.functions.invoke("qpay-order-status", {body:{order_id:qpayOrderId}});
       if (result.error || !result.data?.payment) throw result.error ?? new Error("Missing payment");
-      setQpay(current => current?.order_id === qpayOrderId ? {...current,payment:result.data.payment} : current);
+      setQpay(current => current?.order_id === qpayOrderId ? {...current,...result.data} : current);
       setPaymentError(false);
       return true;
     } catch {setPaymentError(true); return false;}
     finally {paymentLock.current=false;setPaymentBusy(false);}
   }, [qpayOrderId]);
+  const awaitingApproval = qpay?.order_status === "pending_approval";
+  const awaitingInvoice = qpay?.order_status === "pending_payment" && !!qpay.manufacturing_lead_days
+    && qpayStatus === "creating" && !qpay.payment?.invoice_requested_at;
+
+  async function resumeApprovedPayment() {
+    if (!supabase || !qpayOrderId || !awaitingInvoice || paymentLock.current) return;
+    paymentLock.current = true;
+    setPaymentBusy(true);
+    setPaymentError(false);
+    try {
+      const result = await supabase.functions.invoke("qpay-create-invoice", {body:{order_id:qpayOrderId}});
+      if (result.error) throw result.error;
+      setQpay(result.data);
+    } catch {
+      setPaymentError(true);
+    } finally {
+      paymentLock.current = false;
+      setPaymentBusy(false);
+    }
+  }
   useEffect(() => {
     if (!realMode || !qpayOrderId || (latePayment || refunded) || !["pending","creating","unknown","expired"].includes(qpayStatus??"")) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    let delay = qpayStatus==="expired" ? 60000 : 5000;
+    const slow = awaitingApproval || awaitingInvoice || qpayStatus==="expired";
+    let delay = slow ? 60000 : 5000;
     const tick = async () => {
       if (!active) return;
       if (document.visibilityState === "visible") {
         const ok = await refreshQpay();
-        delay = ok && qpayStatus!=="expired" ? 5000 : Math.min(delay * 2, 60000);
+        delay = ok && !slow ? 5000 : Math.min(delay * 2, 60000);
       }
       if (active) timer = setTimeout(tick, delay);
     };
     timer = setTimeout(tick, delay);
     return () => {active=false;clearTimeout(timer);};
-  }, [realMode,qpayOrderId,qpayStatus,latePayment,refunded,refreshQpay]);
+  }, [realMode,qpayOrderId,qpayStatus,latePayment,refunded,awaitingApproval,awaitingInvoice,refreshQpay]);
 
   const [cartCleaned,setCartCleaned]=useState(false);
   useEffect(()=>{
@@ -359,9 +380,14 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
       <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>{p.status==="paid"?"Төлсөн дүн":"Нийт төлөх"}</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
       <div className={`qpay-status ${p?.status==="paid"?"qpay-status-paid":canPay?"qpay-status-active":"qpay-status-wait"}`} role="status">
         <span className="qpay-status-symbol" aria-hidden="true">{p?.status==="paid"?"✓":canPay?"◷":"!"}</span>
-        <div><strong>{refunded?"Буцаан олголт бүртгэгдсэн":latePayment?"Төлбөр хүлээн авсан. Захиалгыг нягталж байна.":p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
-        <p>{refunded?"Таны төлбөрийн буцаан олголтыг бүртгэсэн байна.":latePayment?"Төлбөр хугацаа дууссаны дараа баталгаажсан. Дахин төлбөр хийхгүй байна уу. Бид захиалгыг нягталж байна.":p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
+        <div><strong>{awaitingApproval?"Үйлдвэрлэх боломжийг баталгаажуулж байна":awaitingInvoice?"Захиалга баталгаажлаа":p?.status==="cancelled" && !p.invoice_id?"Захиалгыг хүлээн авахаас татгалзсан":refunded?"Буцаан олголт бүртгэгдсэн":latePayment?"Төлбөр хүлээн авсан. Захиалгыг нягталж байна.":p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
+        <p>{awaitingApproval?"Урлаач захиалгыг хянаж байна. Баталгаажсаны дараа төлбөр төлөх боломжтой.":awaitingInvoice?"Төлбөр төлөхдөө үйлдвэрлэх хугацааг шалгана уу.":refunded?"Таны төлбөрийн буцаан олголтыг бүртгэсэн байна.":latePayment?"Төлбөр хугацаа дууссаны дараа баталгаажсан. Дахин төлбөр хийхгүй байна уу. Бид захиалгыг нягталж байна.":p?.status==="paid"?"Таны захиалгыг хүлээн авлаа.":p?.status==="cancelled"||p?.status==="expired"?"Та дахин захиалах боломжтой.":canPay?"QR код уншуулах эсвэл банкны аппликейшн сонгоно уу.":"Төлбөрийн төлөв тодорхой болтол дахин төлбөр хийхгүй байна уу."}</p></div>
       </div>
+      {qpay.manufacturing_lead_days && <p>Үйлдвэрлэх хугацаа: {qpay.manufacturing_lead_days} хоног</p>}
+      {awaitingInvoice && <>
+        {qpay.approval_payment_deadline && <p>Төлбөр эхлүүлэх эцсийн хугацаа: {new Date(qpay.approval_payment_deadline).toLocaleString("mn-MN", {timeZone:"Asia/Ulaanbaatar"})}</p>}
+        <button className="button button-primary" disabled={paymentBusy || (qpay.approval_payment_deadline != null && Date.parse(qpay.approval_payment_deadline) <= Date.now())} onClick={() => void resumeApprovedPayment()}>QPay нэхэмжлэх үүсгэх</button>
+      </>}
       {canPay && <div className="qpay-layout">
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
         {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer"><BankLogo key={b.logo ?? b.name} logo={b.logo}/><span className="qpay-bank-name">{b.name}</span></a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
@@ -722,7 +748,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
               <p>STAGING — {realMode ? "QPay" : "Туршилтын төлбөр"}</p>
               {paymentError && <p role="alert">Захиалга үүсгэж чадсангүй. Дахин оролдоно уу.</p>}
               <button className="button button-primary" disabled={paymentBusy || busy || loading || !saved || !preview?.all_items_available || preview.total_mnt == null} onClick={startPayment} type="button">
-                Баталгаажуулаад төлбөр төлөх
+                {realMode ? "Захиалга илгээх" : "Баталгаажуулаад төлбөр төлөх"}
               </button>
             </>
           )}

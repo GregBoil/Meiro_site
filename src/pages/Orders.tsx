@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import RequireUser from "../components/RequireUser";
 import { formatPrice } from "../data/products";
-import { loadOrders, orderStatuses, type Order } from "../services/orders";
+import { decideManufacturing, loadOrders, orderStatuses, type Order } from "../services/orders";
 
 export default function Orders() {
   const { session } = useAuth();
@@ -79,7 +79,9 @@ export function OrderHistory({
               <div className="order-heading">
                 <h2>#{order.id.slice(0, 8).toUpperCase()}</h2>
                 <span>
-                  {orderStatuses[order.status] ?? "Төлөв шинэчлэгдэж байна"}
+                  {order.status === "cancelled" && order.manufacturing_decided_at && order.manufacturing_lead_days == null
+                    ? "Урлаач захиалгыг хүлээн авахаас татгалзсан"
+                    : orderStatuses[order.status] ?? "Төлөв шинэчлэгдэж байна"}
                 </span>
               </div>
               <p>
@@ -93,6 +95,7 @@ export function OrderHistory({
                   <li key={item.id}>
                     {item.product_name} · {item.variant_name} × {item.quantity}{" "}
                     — {formatPrice(item.line_total_mnt)}
+                    {item.made_to_order && " · Үйлдвэрлэнэ"}
                   </li>
                 ))}
               </ul>
@@ -109,7 +112,11 @@ export function OrderHistory({
                   {order.instructions && <p>{order.instructions}</p>}
                 </>
               )}
-              {!admin && import.meta.env.VITE_QPAY_TEST_MODE === "true" && order.payment_provider === "qpay" && ["pending_payment","expired","cancelled"].includes(order.status) && (
+              {order.manufacturing_lead_days && <p>Үйлдвэрлэх хугацаа: {order.manufacturing_lead_days} хоног</p>}
+              {admin && order.status === "pending_approval" && (
+                <ManufacturingDecision orderId={order.id} onDecided={() => setRetry(v => v + 1)} />
+              )}
+              {!admin && import.meta.env.VITE_QPAY_TEST_MODE === "true" && order.payment_provider === "qpay" && ["pending_approval","pending_payment","expired","cancelled"].includes(order.status) && (
                 <Link className="button button-primary" to={`/checkout?order=${encodeURIComponent(order.id)}`}>
                   {order.status === "pending_payment" ? "Төлбөр үргэлжлүүлэх →" : "Төлбөрийн мэдээлэл харах →"}
                 </Link>
@@ -122,5 +129,48 @@ export function OrderHistory({
         </div>
       )}
     </section>
+  );
+}
+
+function ManufacturingDecision({orderId, onDecided}: {orderId: string; onDecided: () => void}) {
+  const [days, setDays] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function submit(leadDays: number | null) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await decideManufacturing(orderId, leadDays);
+      onDecided();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      if (!busy) void submit(rejecting ? null : Number(days));
+    }}>
+      <fieldset disabled={busy}>
+        <legend>Үйлдвэрлэх захиалга</legend>
+        {rejecting ? <>
+          <p>Энэ захиалгыг хүлээн авахаас татгалзах уу?</p>
+          <button type="submit">Татгалзахыг баталгаажуулах</button>
+          <button type="button" onClick={() => setRejecting(false)}>Буцах</button>
+        </> : <>
+          <label>Үйлдвэрлэх хугацаа (хоног)
+            <input required type="number" min={1} max={365} value={days} onChange={(event) => setDays(event.target.value)} />
+          </label>
+          <button type="submit">Захиалга хүлээн авах</button>
+          <button type="button" onClick={() => setRejecting(true)}>Татгалзах</button>
+        </>}
+      </fieldset>
+      {failed && <p role="alert">Шийдвэрийг хадгалж чадсангүй. Захиалгын төлөвийг шалгана уу.</p>}
+    </form>
   );
 }

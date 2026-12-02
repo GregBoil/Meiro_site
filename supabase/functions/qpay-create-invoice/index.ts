@@ -19,14 +19,36 @@ const cfg=Object.fromEntries(names.map(n=>[n,Deno.env.get(n)?.trim()||""]));
 if(names.some(n=>!cfg[n]))return reply({error:"configuration_missing"},503);
 let callback:URL;try{callback=new URL(cfg.QPAY_CALLBACK_URL);if(callback.protocol!=="https:"||callback.hostname!==new URL(Deno.env.get("SUPABASE_URL")!).hostname)throw Error()}catch{return reply({error:"invalid_callback_configuration"},503)}
 let b;try{b=await req.json()}catch{return reply({error:"invalid_json"},400)}
-if(typeof b?.checkout_key!=="string"||!/^[0-9a-f-]{36}$/i.test(b.checkout_key)||!Array.isArray(b.items)||!b.address)return reply({error:"invalid_checkout"},400);
-const {data:id,error:ce}=await db.rpc("meiro_create_qpay_order",{p_items:b.items,p_address:b.address,p_key:b.checkout_key,p_user:user.id});
-if(ce?.message==="Unresolved late payment")return reply({error:"late_payment_unresolved"},409);
-if(ce||!id)return reply({error:"checkout_failed"},409);
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let id: string;
+if(b?.order_id!==undefined){
+  if(typeof b.order_id!=="string"||!uuid.test(b.order_id))return reply({error:"invalid_order"},400);
+  id=b.order_id;
+}else{
+  if(typeof b?.checkout_key!=="string"||!uuid.test(b.checkout_key)||!Array.isArray(b.items)||!b.address)return reply({error:"invalid_checkout"},400);
+  const {data,error}=await db.rpc("meiro_create_qpay_order",{p_items:b.items,p_address:b.address,p_key:b.checkout_key,p_user:user.id});
+  if(error?.message==="Unresolved late payment")return reply({error:"late_payment_unresolved"},409);
+  if(error||!data)return reply({error:"checkout_failed"},409);
+  id=data;
+}
+const orderQuery=()=>db.from("orders").select("status,manufacturing_lead_days,approval_payment_deadline").eq("id",id).eq("user_id",user.id).eq("payment_provider","qpay").maybeSingle();
+const {data:order,error:orderError}=await orderQuery();
+if(orderError)return reply({error:"database_error"},500);
+if(!order)return reply({error:"not_found"},404);
 const fields="invoice_id,amount_mnt,status,qr_image,payment_url,expires_at,bank_links,reconciliation_reason";
-const {data:claim,error:cl}=await db.from("qpay_payments").update({invoice_requested_at:new Date().toISOString()}).eq("order_id",id).eq("status","creating").is("invoice_requested_at",null).select(fields).maybeSingle();
-if(cl)return reply({error:"database_error",order_id:id},500);
-if(!claim){const {data:p,error:e}=await db.from("qpay_payments").select(fields).eq("order_id",id).maybeSingle();return reply({order_id:id,payment:p},e?500:200)}
+const readPayment=()=>db.from("qpay_payments").select(fields+",invoice_requested_at").eq("order_id",id).maybeSingle();
+
+const {data:claim,error:readError}=await readPayment();
+if(readError||!claim)return reply({error:"database_error",order_id:id},500);
+const {data:claimed,error:claimError}=await db.rpc("meiro_qpay_claim_invoice",{p_order:id,p_resume:b.order_id!==undefined});
+if(claimError)return reply({error:"database_error",order_id:id},500);
+if(!claimed){
+  const {data:currentOrder,error}=await orderQuery();
+  const {data:payment,error:paymentError}=await readPayment();
+  if(error||!currentOrder||paymentError||!payment)return reply({error:"database_error",order_id:id},500);
+  return reply({order_id:id,order_status:currentOrder.status,manufacturing_lead_days:currentOrder.manufacturing_lead_days,
+    approval_payment_deadline:currentOrder.approval_payment_deadline,payment});
+}
 let requestedAt=Date.now();
 let response:Response|undefined;let result:any;
 let diagnostic="no_response";
@@ -51,5 +73,5 @@ if(!response?.ok||typeof result?.id!=="string"||!result.id){
 }
 const {data:payment,error:save}=await db.from("qpay_payments").update({invoice_id:result.id,status:"pending",bank_links:Array.isArray(result.urls)?result.urls.filter((v:any)=>typeof v?.name==="string"&&typeof v?.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(v.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(v.link)).slice(0,30).map((v:any)=>({name:v.name.slice(0,100),link:v.link,...(typeof v.logo==="string"&&v.logo.length<=2048&&/^https:\/\//i.test(v.logo)?{logo:v.logo}:{})})):[],expires_at:new Date(requestedAt+5*60*1000).toISOString(),qr_image:typeof result.qr_image==="string"?result.qr_image:null,payment_url:typeof result.qPay_shortUrl==="string"&&result.qPay_shortUrl.startsWith("https://")?result.qPay_shortUrl:null,updated_at:new Date().toISOString()}).eq("order_id",id).select(fields).single();
 if(save){await db.from("qpay_payments").update({status:"unknown",invoice_id:result.id,reconciliation_reason:"invoice_save_failed",reconciliation_since:new Date().toISOString()}).eq("order_id",id).eq("status","creating");return reply({error:"invoice_reconciliation_required",order_id:id},500);}
-return reply({order_id:id,payment});
+return reply({order_id:id,order_status:order.status,manufacturing_lead_days:order.manufacturing_lead_days,approval_payment_deadline:order.approval_payment_deadline,payment});
 });

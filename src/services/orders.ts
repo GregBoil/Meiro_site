@@ -83,6 +83,7 @@ export type CheckoutPreview = {
   checkout_enabled: false;
 };
 export const orderStatuses: Record<string, string> = {
+  pending_approval: "Урлаачийн шийдвэр хүлээгдэж байна",
   pending_payment: "Төлбөр хүлээгдэж байна",
   paid: "Төлбөр төлөгдсөн",
   preparing: "Бэлтгэж байна",
@@ -106,6 +107,8 @@ export type Order = {
   address_line: string;
   instructions: string;
   tracking_number: string | null;
+  manufacturing_decided_at?: string | null;
+  manufacturing_lead_days?: number | null;
   order_items: {
     id: string;
     product_name: string;
@@ -221,10 +224,13 @@ export async function saveDeliveryAddress(
 
 export async function loadOrders(userId?: string): Promise<Order[]> {
   if (!supabase) throw new Error("Unavailable");
+  const manufacturingColumns = import.meta.env.VITE_QPAY_TEST_MODE === "true"
+    ? ",manufacturing_decided_at,manufacturing_lead_days"
+    : "";
   let query = supabase
     .from("orders")
     .select(
-      "id,payment_provider,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number,order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order)",
+      `id,payment_provider,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number${manufacturingColumns},order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order)`,
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -232,4 +238,14 @@ export async function loadOrders(userId?: string): Promise<Order[]> {
   const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as unknown as Order[];
+}
+
+export async function decideManufacturing(orderId: string, days: number | null) {
+  if (!supabase) throw new Error("Unavailable");
+  const { error } = await supabase.rpc("meiro_admin_decide_manufacturing", {
+    p_order: orderId,
+    p_accept: days !== null,
+    p_days: days,
+  });
+  if (error) throw error;
 }
