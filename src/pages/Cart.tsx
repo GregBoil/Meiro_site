@@ -171,7 +171,7 @@ function AuthenticatedCart() {
             )}
             <p>Захиалга, төлбөрийн үйлчилгээ удахгүй нээгдэнэ.</p>
             {!invalid && (
-              <Link className="button button-primary" to="/checkout">
+              <Link className="button button-primary" to="/checkout?new=1">
                 Хаяг, захиалгын тойм →
               </Link>
             )}
