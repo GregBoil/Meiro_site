@@ -11,7 +11,7 @@ const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=
 const cutoff=new Date(Date.now()-86400000).toISOString();
 const selectQueue=(status:string)=>{
  let q=db.from("qpay_payments").select("order_id,invoice_id,expires_at,reconciliation_since,status").eq("status",status).not("invoice_id","is",null);
- if(status==="expired")q=q.gt("expires_at",cutoff).or("reconciliation_reason.is.null,reconciliation_reason.neq.late_payment_confirmed");
+ if(status==="expired")q=q.gt("expires_at",cutoff).or("reconciliation_reason.is.null,and(reconciliation_reason.neq.late_payment_confirmed,reconciliation_reason.neq.late_payment_refunded)");
  return q.order("last_checked_at",{ascending:true,nullsFirst:true}).order("order_id",{ascending:true}).limit(2);
 };
 const [active,late]=await Promise.all([selectQueue("pending"),selectQueue("expired")]);
