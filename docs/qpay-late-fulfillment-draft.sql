@@ -36,7 +36,7 @@ begin
  end if;
  update public.order_items set reserved_quantity=consumed,made_to_order=consumed<l.quantity,lead_time_days=case when consumed<l.quantity then l.lead_time_days else null end where id=l.id;
  end loop;
- insert into public.qpay_late_resolutions(order_id,actor_id,actor_name,resolution,amount_mnt,justification) values(p_order,uid,(select name from public.admin_profiles where user_id=uid),'fulfilled',p.amount_mnt,btrim(p_justification));
+ insert into public.qpay_late_resolutions(order_id,actor_id,actor_name,resolution,amount_mnt,justification) values(p_order,uid,(select name from public.admin_profiles where id=uid),'fulfilled',p.amount_mnt,btrim(p_justification));
  update public.orders set status='paid',paid_at=coalesce(p.verified_at,now()) where id=p_order;
  update public.qpay_payments set status='paid',reconciliation_reason=null,reconciliation_since=null,updated_at=now() where order_id=p_order;
  return true;
