@@ -7,8 +7,17 @@ if(!secret||secret.length<32||req.headers.get("x-cron-secret")!==secret)return r
 const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({},503);
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
-const {data:rows,error}=await db.from("qpay_payments").select("order_id,invoice_id,expires_at,reconciliation_since,status").or("status.eq.pending,and(status.eq.expired,expires_at.gt."+new Date(Date.now()-86400000).toISOString()+",or(reconciliation_reason.is.null,reconciliation_reason.neq.late_payment_confirmed))").not("invoice_id","is",null).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
-if(error)return reply({error:"database_error"},500);
+// Reserve one slot per category; unused capacity is available to the other.
+const cutoff=new Date(Date.now()-86400000).toISOString();
+const selectQueue=(status:string)=>{
+ let q=db.from("qpay_payments").select("order_id,invoice_id,expires_at,reconciliation_since,status").eq("status",status).not("invoice_id","is",null);
+ if(status==="expired")q=q.gt("expires_at",cutoff).or("reconciliation_reason.is.null,reconciliation_reason.neq.late_payment_confirmed");
+ return q.order("last_checked_at",{ascending:true,nullsFirst:true}).order("order_id",{ascending:true}).limit(2);
+};
+const [active,late]=await Promise.all([selectQueue("pending"),selectQueue("expired")]);
+if(active.error||late.error)return reply({error:"database_error"},500);
+const a=active.data??[],b=late.data??[];
+const rows=[...a.slice(0,1),...b.slice(0,1),...a.slice(1),...b.slice(1)].slice(0,2);
 let paid=0,expired=0,failed=0;
 for(const p of rows??[]){
 const lease=crypto.randomUUID();
