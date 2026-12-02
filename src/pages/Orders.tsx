@@ -109,6 +109,11 @@ export function OrderHistory({
                   {order.instructions && <p>{order.instructions}</p>}
                 </>
               )}
+              {!admin && import.meta.env.VITE_QPAY_TEST_MODE === "true" && order.payment_provider === "qpay" && order.status === "pending_payment" && (
+                <Link className="button button-primary" to={`/checkout?order=${encodeURIComponent(order.id)}`}>
+                  Төлбөр үргэлжлүүлэх →
+                </Link>
+              )}
               {order.tracking_number && (
                 <p>Хүргэлтийн дугаар: {order.tracking_number}</p>
               )}
