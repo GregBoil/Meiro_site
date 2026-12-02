@@ -18,8 +18,10 @@ const headings: Record<Mode, string> = {
 function AccountShell({
   title,
   children,
+  showOrders = false,
 }: {
   title: string;
+  showOrders?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -31,6 +33,12 @@ function AccountShell({
         <Link className="text-link" to="/catalogue">
           Бүтээлүүдтэй танилцах →
         </Link>
+        {showOrders && (
+          <Link className="button button-primary" to="/account/orders" style={{display:"flex", alignItems:"center", justifyContent:"space-between", gap:"1.5rem", marginTop:"2rem", padding:"1.25rem", width:"100%", maxWidth:"28rem", boxSizing:"border-box", textAlign:"left", whiteSpace:"normal"}}>
+            <span><strong>Миний захиалгууд</strong><small style={{display:"block", marginTop:"0.4rem", fontWeight:400}}>Захиалгын түүх, төлөвөө харах</small></span>
+            <span aria-hidden="true">→</span>
+          </Link>
+        )}
       </div>
       <div className="account-card">{children}</div>
     </section>
@@ -358,7 +366,7 @@ function CustomerProfile({ userId, email }: { userId: string; email: string }) {
   }
 
   return (
-    <AccountShell title="Миний бүртгэл">
+    <AccountShell title="Миний бүртгэл" showOrders>
       <h2>Миний мэдээлэл</h2>
       <p className="account-email">{email}</p>
       {loading ? (
@@ -461,7 +469,6 @@ function CustomerProfile({ userId, email }: { userId: string; email: string }) {
       )}
       <PrimaryAddress userId={userId} />
       <div className="account-links">
-        <Link to="/account/orders">Миний захиалгууд</Link>
         <Link to="/account/reset-password">Нууц үг солих</Link>
         <button type="button" onClick={signOut} disabled={busy}>
           Гарах
