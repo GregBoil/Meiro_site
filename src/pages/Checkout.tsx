@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import type { CartItem } from "../commerce/types";
 import { useCart } from "../commerce/CartProvider";
@@ -21,16 +21,18 @@ import "./QpayCheckout.css";
 
 export default function Checkout() {
   const { session } = useAuth();
+  const [params] = useSearchParams();
+  const requestedOrder = params.get("order");
   return (
     <RequireUser>
       {session && (
-        <CheckoutForm key={session.user.id} userId={session.user.id} />
+        <CheckoutForm key={session.user.id + ":" + (requestedOrder ?? "")} userId={session.user.id} requestedOrder={requestedOrder} />
       )}
     </RequireUser>
   );
 }
 
-function CheckoutForm({ userId }: { userId: string }) {
+function CheckoutForm({ userId, requestedOrder }: { userId: string; requestedOrder: string | null }) {
   const [showAllBanks, setShowAllBanks] = useState(false);
   const { items, remove, removePurchased } = useCart();
   const recoveryKey = "meiro.qpay.checkout."+userId;
@@ -50,8 +52,10 @@ function CheckoutForm({ userId }: { userId: string }) {
       try {
         const storedKey=localStorage.getItem(recoveryKey);
         const savedKey=storedKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storedKey) ? storedKey : null;
-        const pending=await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
+        if(requestedOrder && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedOrder)) throw new Error("Invalid order");
+        const pending=requestedOrder ? await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("id",requestedOrder).maybeSingle() : await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("status","pending_payment").order("created_at",{ascending:false}).limit(1).maybeSingle();
         if(pending.error)throw pending.error;
+        if(requestedOrder && !pending.data)throw new Error("Order unavailable");
         const {data,error}=pending.data?pending:savedKey?await db.from("orders").select("id,checkout_key").eq("user_id",userId).eq("payment_provider","qpay").eq("checkout_key",savedKey).maybeSingle():pending;
         if(active && data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
         if(error) throw error;
@@ -65,7 +69,7 @@ function CheckoutForm({ userId }: { userId: string }) {
       finally {if(active) setRestoring(false);}
     })();
     return ()=>{active=false;};
-  },[realMode,userId,restoreRetry,recoveryKey]);
+  },[realMode,userId,restoreRetry,recoveryKey,requestedOrder]);
   useEffect(()=>{if(!realMode)return;const sync=(e:StorageEvent)=>{if(e.key===recoveryKey&&!paymentLock.current)setRestoreRetry(v=>v+1);};window.addEventListener("storage",sync);return()=>window.removeEventListener("storage",sync);},[realMode,recoveryKey]);
   const checkoutKey = useRef<string | null>(null);
   const [payment, setPayment] = useState<{id: string; total_mnt: number; status: string; reservation_expires_at: string} | null>(null);
@@ -326,7 +330,7 @@ function CheckoutForm({ userId }: { userId: string }) {
     const rank=(name:string)=>{const normalized=name.toLowerCase().replace(/[\s_-]/g,"");const n=priority.findIndex(group=>group.some(v=>normalized.includes(v)));return n<0?99:n;};
     banks.sort((a,b)=>rank(a.name)-rank(b.name));
     return <section className="page-shell checkout-page qpay-page"><p className="eyebrow">MEIRO · STAGING</p><h1>QPay төлбөр</h1><div className="account-card qpay-card">
-      <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>Нийт төлөх</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
+      <div className="qpay-summary"><p className="qpay-reference">Захиалга: {qpay.order_id}</p>{p && <div><p>{p.status==="paid"?"Төлсөн дүн":"Нийт төлөх"}</p><strong className="qpay-amount">{formatPrice(p.amount_mnt)}</strong></div>}{canPay && remaining!==null && <p className="qpay-countdown">Үлдсэн хугацаа: {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p>}</div>
       <div className={`qpay-status ${p?.status==="paid"?"qpay-status-paid":canPay?"qpay-status-active":"qpay-status-wait"}`} role="status">
         <span className="qpay-status-symbol" aria-hidden="true">{p?.status==="paid"?"✓":canPay?"◷":"!"}</span>
         <div><strong>{p?.status==="paid"?"Төлбөр баталгаажлаа":p?.status==="cancelled"?"Захиалга цуцлагдсан":p?.status==="expired"?"Хугацаа дууссан":canPay?"Төлбөр хүлээгдэж байна":"Банкны баталгаажуулалтыг хүлээж байна"}</strong>
