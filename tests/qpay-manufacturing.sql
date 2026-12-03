@@ -108,6 +108,28 @@ begin
      or (select quantity_reserved from public.inventory where variant_id=variant) <> 0 then
     raise exception 'Approved order expiration failed';
   end if;
+  -- A fully made-to-order request can be declined after fabrication was disabled.
+  update public.inventory set quantity_on_hand=0 where variant_id=variant;
+  order_id := public.meiro_create_qpay_order(items,address,gen_random_uuid(),customer);
+  if not exists(select 1 from public.order_items oi where oi.order_id=orders_test.order_id
+    and oi.made_to_order and oi.reserved_quantity=0) then
+    raise exception 'Manufacturing-only request did not retain its quantities';
+  end if;
+  update public.product_variants set made_to_order=false where id=variant;
+  begin
+    perform public.meiro_admin_decide_manufacturing(order_id,true,9);
+    raise exception sqlstate 'XX000' using message='Approved unavailable manufacturing';
+  exception when raise_exception then
+    if sqlerrm<>'Manufacturing no longer available' then raise; end if;
+  end;
+  if public.meiro_qpay_claim_invoice(order_id,true)
+     or not exists(select 1 from public.orders where id=order_id and status='pending_approval') then
+    raise exception 'Unavailable manufacturing changed the order';
+  end if;
+  if public.meiro_admin_decide_manufacturing(order_id,false,null)<>'cancelled' then
+    raise exception 'Refusal failed after fabrication was disabled';
+  end if;
+
 end;
 $test$;
 select 'PASS: manufacturing approval, isolation, refusal, expiry, idempotency, inventory and simulated payment' as result;

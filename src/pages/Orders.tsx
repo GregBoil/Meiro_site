@@ -145,16 +145,16 @@ function ManufacturingDecision({orderId, onDecided}: {orderId: string; onDecided
   const [days, setDays] = useState("7");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [decisionError, setDecisionError] = useState<"unavailable" | "other" | null>(null);
 
   async function submit(leadDays: number | null) {
     setBusy(true);
-    setFailed(false);
+    setDecisionError(null);
     try {
       await decideManufacturing(orderId, leadDays);
       onDecided();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setDecisionError((error as { message?: string })?.message === "Manufacturing no longer available" ? "unavailable" : "other");
     } finally {
       setBusy(false);
     }
@@ -179,7 +179,7 @@ function ManufacturingDecision({orderId, onDecided}: {orderId: string; onDecided
           <button type="button" onClick={() => setRejecting(true)}>Татгалзах</button>
         </>}
       </fieldset>
-      {failed && <p role="alert">Шийдвэрийг хадгалж чадсангүй. Захиалгын төлөвийг шалгана уу.</p>}
+      {decisionError && <p role="alert">{decisionError === "unavailable" ? "Энэ захиалгын зарим бүтээлийг одоо үйлдвэрлэх боломжгүй байна. Бүтээгдэхүүний тохиргоог шалгах эсвэл захиалгаас татгалзана уу." : "Шийдвэрийг хадгалж чадсангүй. Захиалгын төлөвийг шалгана уу."}</p>}
     </form>
   );
 }

@@ -10,6 +10,14 @@ Cette procédure prépare la mise en production. Son exécution requiert une aut
 - Expiration locale, période de grâce et recherche des paiements tardifs ont des rôles différents. Le prestataire ne garantit ni durée maximale pour un paiement tardif ni idempotence de création. Une facture sans identifiant reçu demeure un incident à rapprocher. Le rapprochement automatique de 24 h est une fenêtre d'observation.
 - La clé API historique de Staging est désactivée et son ancien secret JWT est révoqué. Les fonctions utilisent les clés Supabase actuelles. La protection des mots de passe compromis dépend du forfait Supabase.
 
+## Candidat SQL et première répétition
+
+Le fichier [qpay-candidate.sql](../supabase/release/qpay-candidate.sql) consolide les changements SQL à partir de l’export de production `20261128023949_meiro_production_schema_baseline.sql` et des définitions validées sur Staging. Il est rangé hors de `supabase/migrations/` pour éviter son exécution par la chaîne de migrations de Staging. Il ne recharge ni le schéma de référence ni le catalogue. Il exclut les fonctions de paiement simulé, le montant de test et les anciennes fonctions remplacées. Il exige un facteur TOTP vérifié pour tout administrateur actif avant d’appliquer le contrôle MFA.
+
+Le test `node --test tests/qpay-release-rehearsal.test.mjs` restaure l’export dans une instance PostgreSQL locale isolée via PGlite. Il installe les politiques Auth et Storage du fichier `20261128102427_meiro_staging_auth_storage_policies.sql` sur des équivalents locaux des objets gérés, crée un catalogue synthétique, applique le candidat, vérifie la conservation du catalogue et rejoue les trois suites SQL QPay. Il vérifie aussi la facturation d’un montant autre que 100 MNT et les droits RPC. La configuration Auth, Storage, Vault, cron et Edge Functions de Supabase hébergé reste à répéter sur une copie dédiée.
+
+Pour cette répétition hébergée, réutiliser l’export déjà archivé. Consulter le schéma courant avant de figer le candidat, afin de repérer les changements depuis l’export et les objets Auth/Storage déjà en place. Le candidat conserve les politiques gérées existantes. Prévoir séparément les ajouts ou ajustements constatés lors de la comparaison.
+
 ## Préparer la copie de répétition
 
 1. Sauvegarder le schéma et les données de production et documenter la restauration. Comparer le schéma de production avec Staging. Construire des migrations incrémentales pour les statuts, les réservations, les décisions de fabrication, les paiements, le journal, les fonctions et leurs droits. Rejouer les migrations sur une copie isolée. Vérifier les compteurs et l'intégrité du catalogue, des prix, des variantes et des stocks avant et après.
