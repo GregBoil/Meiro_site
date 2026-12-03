@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
+import {QPayBodyTooLarge,readQPayJson} from "../_shared/request-body.ts";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
 Deno.serve(async req=>{
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:cors});
@@ -19,7 +20,7 @@ const names=["QPAY_API_KEY","QPAY_MERCHANT_ID","QPAY_BANK_CODE","QPAY_ACCOUNT_NU
 const cfg=Object.fromEntries(names.map(n=>[n,Deno.env.get(n)?.trim()||""]));
 if(names.some(n=>!cfg[n]))return reply({error:"configuration_missing"},503);
 let callback:URL;try{callback=new URL(cfg.QPAY_CALLBACK_URL);if(callback.protocol!=="https:"||callback.hostname!==new URL(Deno.env.get("SUPABASE_URL")!).hostname)throw Error()}catch{return reply({error:"invalid_callback_configuration"},503)}
-let b;try{b=await req.json()}catch{return reply({error:"invalid_json"},400)}
+let b;try{b=await readQPayJson(req)}catch(error){if(error instanceof QPayBodyTooLarge)return reply({error:"body_too_large"},413);return reply({error:"invalid_json"},400)}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let id: string;
 if(b?.order_id!==undefined){

@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
+import {QPayBodyTooLarge,readQPayBody} from "../_shared/request-body.ts";
 Deno.serve(async req=>{
 const reply=(status:number)=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
 if(req.method!=="POST")return reply(405);
@@ -7,8 +8,8 @@ const secret=Deno.env.get("QPAY_CALLBACK_SECRET"),apiKey=Deno.env.get("QPAY_API_
 if(!secret||!apiKey)return reply(503);
 const ts=req.headers.get("X-QpayGateway-Timestamp")||"",sig=req.headers.get("X-QpayGateway-Signature")||"";
 if(!/^\d{10}$/.test(ts)||Math.abs(Date.now()/1000-Number(ts))>300||!/^[a-f0-9]{64}$/i.test(sig))return reply(401);
-const raw=new Uint8Array(await req.arrayBuffer());
-if(raw.length>65536)return reply(413);
+let raw: Uint8Array;
+try{raw=await readQPayBody(req)}catch(error){return reply(error instanceof QPayBodyTooLarge?413:400)}
 const prefix=new TextEncoder().encode(ts+".");
 const message=new Uint8Array(prefix.length+raw.length);message.set(prefix);message.set(raw,prefix.length);
 const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);

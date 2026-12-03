@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
+import {QPayBodyTooLarge,readQPayJson} from "../_shared/request-body.ts";
 Deno.serve(async req=>{
 const headers={"Content-Type":"application/json","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
 if(req.method==="OPTIONS")return new Response(null,{headers});
@@ -11,7 +12,7 @@ const db=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("secret"),{gl
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:{user},error:authError}=await db.auth.getUser(token);
 if(authError||!user)return reply({error:"unauthorized"},401);
-let body;try{body=await req.json()}catch{return reply({error:"invalid_json"},400)}
+let body;try{body=await readQPayJson(req)}catch(error){if(error instanceof QPayBodyTooLarge)return reply({error:"body_too_large"},413);return reply({error:"invalid_json"},400)}
 const id=body?.order_id;
 if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply({error:"invalid_order"},400);
 const caller=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("publishable"),{global:{fetch:supabaseApiFetch,headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
