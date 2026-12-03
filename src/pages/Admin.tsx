@@ -171,6 +171,7 @@ export function AdminDashboard() {
     out: 0,
     unused: 0,
     collections: 0,
+    pendingApproval: null as number | null,
   });
   useEffect(() => {
     if (!supabase) return;
@@ -183,7 +184,10 @@ export function AdminDashboard() {
         .select("id", { count: "exact", head: true })
         .eq("active", true),
       supabase.from("homepage_carousel").select("media_id"),
-    ]).then(([p, v, m, col, home]) => {
+      import.meta.env.VITE_QPAY_TEST_MODE === "true"
+        ? supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending_approval")
+        : Promise.resolve(null),
+    ]).then(([p, v, m, col, home, approvals]) => {
       const products = (p.data ?? []) as any[],
         availability = (v.data ?? []) as any[],
         media = (m.data ?? []) as any[];
@@ -199,6 +203,7 @@ export function AdminDashboard() {
           (x) => !x.product_images?.length && !homepageMedia.has(x.id),
         ).length,
         collections: col.count ?? 0,
+        pendingApproval: approvals?.count ?? null,
       });
     });
   }, []);
@@ -237,6 +242,9 @@ export function AdminDashboard() {
           <p>Дэлгүүрийн одоогийн төлөвийг нэг дороос харна.</p>
         </div>
       </div>
+      {stats.pendingApproval !== null && (
+        <p><Link to="/admin/orders?status=pending_approval">Урлаачийн шийдвэр хүлээж буй захиалгууд ({stats.pendingApproval})</Link></p>
+      )}
       <div className="admin-dashboard-grid">
         {cards.map((x) => (
           <Link to={x.to} key={x.label} className="admin-dashboard-card">

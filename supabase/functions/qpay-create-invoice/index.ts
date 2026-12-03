@@ -1,6 +1,7 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
 import {QPayBodyTooLarge,readQPayJson} from "../_shared/request-body.ts";
+import {safeBankLink,safeBankLogo,safeQPayWebLink} from "../_shared/qpay-links.ts";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
 Deno.serve(async req=>{
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:cors});
@@ -73,7 +74,14 @@ if(!response?.ok||typeof result?.id!=="string"||!result.id){
  if(marker)console.error("QPay incident marker failed",id);
  return reply({error:"invoice_outcome_unknown",order_id:id},502);
 }
-const {data:payment,error:save}=await db.from("qpay_payments").update({invoice_id:result.id,status:"pending",bank_links:Array.isArray(result.urls)?result.urls.filter((v:any)=>typeof v?.name==="string"&&typeof v?.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(v.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(v.link)).slice(0,30).map((v:any)=>({name:v.name.slice(0,100),link:v.link,...(typeof v.logo==="string"&&v.logo.length<=2048&&/^https:\/\//i.test(v.logo)?{logo:v.logo}:{})})):[],expires_at:new Date(requestedAt+5*60*1000).toISOString(),qr_image:typeof result.qr_image==="string"?result.qr_image:null,payment_url:typeof result.qPay_shortUrl==="string"&&result.qPay_shortUrl.startsWith("https://")?result.qPay_shortUrl:null,updated_at:new Date().toISOString()}).eq("order_id",id).select(fields).single();
+const bankLinks = Array.isArray(result.urls) ? result.urls.flatMap((bank: unknown) => {
+ if (!bank || typeof bank !== "object" || !("name" in bank) || typeof bank.name !== "string") return [];
+ const link = safeBankLink("link" in bank ? bank.link : undefined);
+ if (!link) return [];
+ const logo = safeBankLogo("logo" in bank ? bank.logo : undefined);
+ return [{name:bank.name.slice(0,100),link,...(logo?{logo}:{})}];
+}).slice(0,30) : [];
+const {data:payment,error:save}=await db.from("qpay_payments").update({invoice_id:result.id,status:"pending",bank_links:bankLinks,expires_at:new Date(requestedAt+5*60*1000).toISOString(),qr_image:typeof result.qr_image==="string"?result.qr_image:null,payment_url:safeQPayWebLink(result.qPay_shortUrl)??null,updated_at:new Date().toISOString()}).eq("order_id",id).select(fields).single();
 if(save){await db.from("qpay_payments").update({status:"unknown",invoice_id:result.id,reconciliation_reason:"invoice_save_failed",reconciliation_since:new Date().toISOString()}).eq("order_id",id).eq("status","creating");return reply({error:"invoice_reconciliation_required",order_id:id},500);}
 return reply({order_id:id,order_status:order.status,manufacturing_lead_days:order.manufacturing_lead_days,approval_payment_deadline:order.approval_payment_deadline,payment});
 });

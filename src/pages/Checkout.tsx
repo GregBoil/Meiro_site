@@ -19,13 +19,7 @@ import {
 
 import "./QpayCheckout.css";
 
-function safeBankLogo(value?: string): string | undefined {
-  if (!value || value.length > 2048) return;
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" && !url.username && !url.password && ["https://qpay.mn", "https://s3.qpay.mn"].includes(url.origin)) return url.href;
-  } catch { /* Keep the bank name as fallback. */ }
-}
+import { safeBankLink, safeBankLogo, safeQPayWebLink } from "../../supabase/functions/_shared/qpay-links";
 
 function BankLogo({logo}: {logo?: string}) {
   const [failed, setFailed] = useState(false);
@@ -55,7 +49,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
   const paymentLock = useRef(false);
   const realMode = import.meta.env.VITE_QPAY_TEST_MODE === "true";
   type QPayment = {invoice_requested_at?: string | null;reconciliation_reason?: string | null;invoice_id: string | null; amount_mnt: number; status: string; qr_image: string | null; payment_url: string | null; expires_at?: string | null; bank_links?: {name:string;link:string;logo?:string}[]};
-  const [qpay, setQpay] = useState<{order_id: string; order_status: string; manufacturing_lead_days?: number | null; approval_payment_deadline?: string | null; payment: QPayment | null} | null>(null);
+  const [qpay, setQpay] = useState<{order_id: string; checkout_key?: string | null; order_status: string; manufacturing_lead_days?: number | null; approval_payment_deadline?: string | null; payment: QPayment | null} | null>(null);
   const [restoring, setRestoring] = useState(realMode);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [restoreRetry, setRestoreRetry] = useState(0);
@@ -81,12 +75,12 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
           setQpay(null);
           return;
         }
-        if(data?.checkout_key && savedKey!==data.checkout_key && (!requestedOrder || ["pending_approval","pending_payment"].includes(data.status)))localStorage.setItem(recoveryKey,data.checkout_key);
+        if(!requestedOrder && data?.checkout_key && savedKey!==data.checkout_key)localStorage.setItem(recoveryKey,data.checkout_key);
         if(active) setRestoreFailed(false);
         if(data) {
           const result = await db.functions.invoke("qpay-order-status",{body:{order_id:data.id}});
           if(result.error) throw result.error;
-          if(active) setQpay({...result.data, order_id:data.id});
+          if(active) setQpay({...result.data, order_id:data.id, checkout_key:data.checkout_key});
         }
       } catch (error) {if(active) { console.warn("QPay recovery failed", error instanceof Error ? error.name : (error as {code?:string})?.code ?? "unknown"); setRestoreFailed(true); }}
       finally {if(active) setRestoring(false);}
@@ -254,7 +248,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
         localStorage.setItem(recoveryKey,checkoutKey.current);
         const result = await supabase.functions.invoke("qpay-create-invoice",{body:{checkout_key:checkoutKey.current,items,address}});
         if(result.error) {setRestoreRetry(v=>v+1); throw result.error;}
-        setQpay(result.data);
+        setQpay({...result.data, checkout_key:checkoutKey.current});
         if(newCheckout && result.data?.order_id) navigate(`/checkout?order=${encodeURIComponent(result.data.order_id)}`, {replace:true});
         return;
       }
@@ -313,7 +307,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     try {
       const result = await supabase.functions.invoke("qpay-create-invoice", {body:{order_id:qpayOrderId}});
       if (result.error) throw result.error;
-      setQpay(result.data);
+      setQpay(current => current?.order_id === qpayOrderId ? {...current,...result.data} : current);
     } catch {
       setPaymentError(true);
     } finally {
@@ -339,7 +333,8 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     return () => {active=false;clearTimeout(timer);};
   }, [realMode,qpayOrderId,qpayStatus,latePayment,refunded,awaitingApproval,awaitingInvoice,refreshQpay]);
 
-  const [cartCleaned,setCartCleaned]=useState(false);
+  const [cleanedOrderId,setCleanedOrderId]=useState<string | null>(null);
+  const cartCleaned = !!qpayOrderId && cleanedOrderId === qpayOrderId;
   useEffect(()=>{
     if(!realMode||qpayStatus!=="paid"||!qpayOrderId||!supabase)return;
     let active=true;
@@ -354,15 +349,15 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
         const lines=await db.from("order_items").select("product_id,variant_id,quantity").eq("order_id",qpayOrderId);
         if(lines.error||!lines.data||lines.data.length!==snapshot.length||!snapshot.every(item=>lines.data.some(line=>line.product_id===item.productId&&line.variant_id===item.variantId&&line.quantity===item.quantity)))return;
         if(!active)return;
-        if(await removePurchased(snapshot)){localStorage.removeItem(key);if(active)setCartCleaned(true);}
+        if(await removePurchased(snapshot)){localStorage.removeItem(key);if(active)setCleanedOrderId(qpayOrderId);}
       }catch{/* Preserve cart on any uncertainty. */}
     })();
     return()=>{active=false;};
   },[realMode,qpayStatus,qpayOrderId,userId,recoveryKey,removePurchased]);
   function leaveCompletedPayment() {
-    const key=localStorage.getItem(recoveryKey);
+    const key=qpay?.checkout_key;
     if(key && (qpayStatus!=="paid" || cartCleaned))localStorage.removeItem(recoveryKey+"."+key);
-    localStorage.removeItem(recoveryKey);
+    if(key && localStorage.getItem(recoveryKey)===key)localStorage.removeItem(recoveryKey);
     checkoutKey.current=null;
     setQpay(null);
     setRetry(v=>v+1);
@@ -372,7 +367,11 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
     const p=qpay.payment;
     const raw=p?.qr_image?.replace(/^data:image\/png;base64,/,"") ?? "";
     const qr=/^[A-Za-z0-9+/]+={0,2}$/.test(raw)&&raw.startsWith("iVBOR")?"data:image/png;base64,"+raw:null;
-    const banks=(p?.bank_links??[]).filter(b=>typeof b.link==="string"&&/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(b.link)&&!/^(javascript|data|file|blob|intent|vbscript):/i.test(b.link));
+    const banks=(p?.bank_links??[]).flatMap(bank=>{
+      const link=safeBankLink(bank.link);
+      return link?[{...bank,link}]:[];
+    });
+    const paymentUrl=safeQPayWebLink(p?.payment_url);
     const priority=[["khanbank","хаанбанк"],["socialpay","golomt","голомт"],["statebank","төрийнбанк"],["tradeanddevelopmentbank","tdb","ххб"],["xacbank","khasbank","хасбанк"],["qpaywallet","qpay"]];
     const rank=(name:string)=>{const normalized=name.toLowerCase().replace(/[\s_-]/g,"");const n=priority.findIndex(group=>group.some(v=>normalized.includes(v)));return n<0?99:n;};
     banks.sort((a,b)=>rank(a.name)-rank(b.name));
@@ -392,7 +391,7 @@ function CheckoutForm({ userId, requestedOrder, newCheckout }: { userId: string;
         {qr && <div className="qpay-qr"><h2>QR код уншуулах</h2><img src={qr} alt="QPay QR код" width={240} height={240}/></div>}
         {!!banks.length && <div className="qpay-apps"><h2>Банкны аппликейшн</h2><div className="qpay-bank-grid">{(showAllBanks?banks:banks.slice(0,6)).map((b,i)=><a key={i} className="qpay-bank" href={b.link} rel="noopener noreferrer"><BankLogo key={b.logo ?? b.name} logo={b.logo}/><span className="qpay-bank-name">{b.name}</span></a>)}</div>{banks.length>6&&<button type="button" className="button account-secondary" aria-expanded={showAllBanks} onClick={()=>setShowAllBanks(v=>!v)}>{showAllBanks?"Хураах":"Бусад аппликейшн"}</button>}</div>}
       </div>}
-      {canPay && p?.payment_url?.startsWith("https://") && <a className="button button-primary" href={p.payment_url} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
+      {canPay && paymentUrl && <a className="button button-primary" href={paymentUrl} target="_blank" rel="noopener noreferrer">Төлбөр төлөх</a>}
       {p?.status==="pending" && <p className="qpay-note">Та энэ хуудсыг хааж болно. Төлбөрийн төлөвийг автоматаар шалгана.</p>}
       {!latePayment && (p?.status==="cancelled"||p?.status==="expired") && <button className="button account-secondary" onClick={()=>{leaveCompletedPayment();navigate("/checkout?new=1",{replace:true});}}>Дахин захиалах</button>}
       {p?.status!=="paid" && <button className="button account-secondary" disabled={paymentBusy} onClick={()=>void refreshQpay()}>Төлөв шинэчлэх</button>}

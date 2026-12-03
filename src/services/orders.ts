@@ -118,6 +118,7 @@ export type Order = {
     unit_price_mnt: number;
     line_total_mnt: number;
     made_to_order: boolean;
+    reserved_quantity?: number;
   }[];
 };
 
@@ -222,19 +223,21 @@ export async function saveDeliveryAddress(
   }
 }
 
-export async function loadOrders(userId?: string): Promise<Order[]> {
+export async function loadOrders(userId?: string, pendingApprovalOnly = false): Promise<Order[]> {
   if (!supabase) throw new Error("Unavailable");
   const manufacturingColumns = import.meta.env.VITE_QPAY_TEST_MODE === "true"
     ? ",manufacturing_decided_at,manufacturing_lead_days"
     : "";
+  const reservationColumn = import.meta.env.VITE_QPAY_TEST_MODE === "true" ? ",reserved_quantity" : "";
   let query = supabase
     .from("orders")
     .select(
-      `id,payment_provider,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number${manufacturingColumns},order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order)`,
+      `id,payment_provider,status,total_mnt,created_at,recipient_name,phone,city,district,khoroo,address_line,instructions,tracking_number${manufacturingColumns},order_items(id,product_name,variant_name,sku,quantity,unit_price_mnt,line_total_mnt,made_to_order${reservationColumn})`,
     )
     .order("created_at", { ascending: false })
     .limit(100);
   if (userId) query = query.eq("user_id", userId);
+  if (pendingApprovalOnly) query = query.eq("status", "pending_approval");
   const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as unknown as Order[];

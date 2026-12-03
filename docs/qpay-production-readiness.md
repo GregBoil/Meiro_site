@@ -1,22 +1,24 @@
-# QPay — production readiness (2026-12-01)
-DO NOT apply staging baseline or staging test migrations to production. Production catalog and main remain untouched.
+# Préparation de la mise en production QPay
 
-## Current gateway blocker
-Real 100 MNT invoice: after five minutes the gateway still returns paid=false, invoice_status=OPEN (observed 11:24–11:28 UB). Keep reservation; no DELETE; no inferred expiry. Obtain provider confirmation of terminal unpaid state and late-payment window. Complete real paid, closed-browser and near-expiry tests before release.
+Cette procédure prépare la mise en production. Son exécution requiert une autorisation explicite. Les migrations de référence et les données de Meiro-Staging sont propres à cet environnement. La branche de préparation est `feature/qpay-payment`.
 
-## Staging changes
-Create function v15 preserves HTTPS logo metadata. Do not render external images until exact trusted hosts are verified and CSP is updated. Reconcile v12 logs bounded status. Admin list and audit RPCs require authenticated admin and aal2. QPay tables deny direct client access. Trigger helper privilege hardening SQL:
-```sql
-revoke execute on function public.meiro_qpay_audit_actor_snapshot() from public, anon, authenticated;
-grant execute on function public.meiro_qpay_audit_actor_snapshot() to service_role;
-```
+## Preuves et limites
 
-## Production migration plan (not executable yet)
-1. Back up live schema/data and compare production schema with staging; never replay baseline. Generate incremental migrations for order idempotency, reservation fields, payment tables, indexes, transactional RPCs, request budget, leases, reconciliation, audit and permissions. Review dependencies and test against a fresh production-schema clone.
-2. Exclude mock RPCs, test users, fixed 100 MNT guard, staging URLs, staging-only UI and test secrets. Replace test-only creation authorization with verified customer authorization and server-calculated amount; keep real invoice gate disabled until approval.
-3. Configure production-only gateway credentials, callback URL/domain, cron secret and Vault; deploy functions disabled for new invoices, validate auth and callback signatures. Schedule reconciliation with production URL. Verify existing payments remain reconcilable if new creation is disabled.
-4. Require passing CI, real payment scenarios, role tests, stock invariants, admin incident review, mobile rendering, and provider expiry semantics. Verify no mock payment path is accessible. Review leaked-password protection and rotate exposed staging credentials.
-5. Only with explicit release approval, deploy frontend and enable creation. Monitor payment errors, unresolved invoices, stock and callback logs. Rollback by disabling new invoice creation, preserving reconciliation and payment records; do not reverse stock or drop payment tables blindly.
+- Le 3 décembre 2026 (heure d’Oulan-Bator), quatre paiements réels de 100 MNT via Sutain Buyant ont été validés sur Staging. Ils couvrent le parcours standard, la reprise après fermeture du navigateur, la reprise depuis l’historique près de l’expiration et l’ouverture de l’application bancaire sur iPhone.
+- Supabase confirme les quatre commandes et paiements au statut `paid`, des montants égaux à 100 MNT et un mouvement de vente par commande. Une facture de 100 MNT a expiré sans paiement et la réservation a été libérée.
+- Les validations ultérieures du parcours de fabrication et de la résolution des paiements tardifs sont des tests simulés et SQL. La suite comprend le blocage de facturation avant acceptation, le contrôle MFA, les stocks, l’expiration et le conflit entre retard accepté et remboursement.
+- Expiration locale, période de grâce et recherche des paiements tardifs ont des rôles différents. Le prestataire ne garantit ni durée maximale pour un paiement tardif ni idempotence de création. Une facture sans identifiant reçu demeure un incident à rapprocher. Le rapprochement automatique de 24 h est une fenêtre d'observation.
+- La clé API historique de Staging est désactivée et son ancien secret JWT est révoqué. Les fonctions utilisent les clés Supabase actuelles. La protection des mots de passe compromis dépend du forfait Supabase.
 
-## CI and audit limits
-GitHub connector exposes PR-triggered runs only; latest push run must be checked in Actions. Security advisor reports intentional server-only RLS tables without policies, SECURITY DEFINER RPC warnings (QPay admin RPCs have internal MFA checks), and disabled leaked-password protection. Existing non-QPay RPCs require separate review. No production migration has been applied.
+## Préparer la copie de répétition
+
+1. Sauvegarder le schéma et les données de production et documenter la restauration. Comparer le schéma de production avec Staging. Construire des migrations incrémentales pour les statuts, les réservations, les décisions de fabrication, les paiements, le journal, les fonctions et leurs droits. Rejouer les migrations sur une copie isolée. Vérifier les compteurs et l'intégrité du catalogue, des prix, des variantes et des stocks avant et après.
+2. Préserver les données saisies en production. Exclure les comptes et données de test, le plafond de 100 MNT, les RPC de paiement simulé et les références à Staging. Remplacer la restriction au client de test par l’autorisation réelle du propriétaire de la commande, avec montant recalculé côté serveur. Compiler et vérifier les parcours client et admin avec la configuration de la copie.
+3. Déployer les fonctions avec la création de factures désactivée. Configurer les secrets de la passerelle, le callback et la tâche planifiée via Vault. Vérifier la signature du callback, les droits admin MFA, l'isolation entre clients et les droits du service de rapprochement. Vérifier que la réconciliation reste active lorsque la création est bloquée.
+4. Faire passer les tests SQL, Node et navigateur sur la copie. Vérifier le scénario avec fabrication, les dossiers de paiement tardif, la reprise après reconnexion et le comportement sous contention. Examiner les incidents, les alertes et les schémas d’URL bancaires filtrés. La validation bancaire historique sur Staging est acquise. Toute nouvelle transaction réelle requiert une autorisation distincte.
+
+## Mise en service et retour arrière
+
+Après autorisation, appliquer la migration incrémentale validée, déployer les fonctions et le frontend, puis activer la création de factures lorsque les contrôles sont verts. Surveiller les factures sans identifiant, les erreurs du callback, les décisions de fabrication et les écarts entre stocks et commandes.
+
+En cas d’incident, désactiver la création de nouvelles factures via `QPAY_ENABLE_REAL_INVOICES`. Garder le callback, la consultation et la réconciliation des factures existantes en service. Revenir au frontend précédent si nécessaire. Conserver les paiements, les décisions et les mouvements de stock pour rapprocher les commandes avant toute réparation de données.

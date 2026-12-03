@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import RequireUser from "../components/RequireUser";
 import { formatPrice } from "../data/products";
@@ -22,6 +22,8 @@ export function OrderHistory({
   userId?: string;
   admin?: boolean;
 }) {
+  const [searchParams] = useSearchParams();
+  const pendingApprovalOnly = admin && searchParams.get("status") === "pending_approval";
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -31,7 +33,7 @@ export function OrderHistory({
     setLoading(true);
     setError(false);
     setOrders([]);
-    loadOrders(userId)
+    loadOrders(userId, pendingApprovalOnly)
       .then((data) => {
         if (active) setOrders(data);
       })
@@ -44,13 +46,18 @@ export function OrderHistory({
     return () => {
       active = false;
     };
-  }, [userId, retry]);
+  }, [userId, retry, pendingApprovalOnly]);
   return (
     <section className={admin ? "admin-content" : "page-shell cart-page"}>
       <p className={admin ? "admin-kicker" : "eyebrow"}>
         {admin ? "MEIRO / ADMIN" : "MEIRO"}
       </p>
       <h1>{admin ? "Захиалгууд" : "Миний захиалгууд"}</h1>
+      {admin && import.meta.env.VITE_QPAY_TEST_MODE === "true" && (
+        <Link className="text-link" to={pendingApprovalOnly ? "/admin/orders" : "/admin/orders?status=pending_approval"}>
+          {pendingApprovalOnly ? "Бүх захиалгыг харах" : "Урлаачийн шийдвэр хүлээж буй захиалгууд"}
+        </Link>
+      )}
       {!admin && (
         <Link className="text-link" to="/account">
           Миний бүртгэл →
@@ -95,7 +102,9 @@ export function OrderHistory({
                   <li key={item.id}>
                     {item.product_name} · {item.variant_name} × {item.quantity}{" "}
                     — {formatPrice(item.line_total_mnt)}
-                    {item.made_to_order && " · Үйлдвэрлэнэ"}
+                    {item.made_to_order && (admin && order.status === "pending_approval" && item.reserved_quantity != null
+                      ? ` · Нөөцөлсөн: ${item.reserved_quantity} · Үйлдвэрлэх: ${item.quantity - item.reserved_quantity}`
+                      : " · Үйлдвэрлэнэ")}
                   </li>
                 ))}
               </ul>

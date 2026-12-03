@@ -8,6 +8,9 @@ const id='00000000-0000-4000-8000-000000000001';
 const requestBodySource = stripTypeScriptTypes(readFileSync(
  new URL('../supabase/functions/_shared/request-body.ts',import.meta.url),'utf8',
 ).replace(/^export /gm,''));
+const qpayLinksSource = stripTypeScriptTypes(readFileSync(
+ new URL('../supabase/functions/_shared/qpay-links.ts',import.meta.url),'utf8',
+).replace(/^export /gm,''));
 async function run(name,opt={}){
  const calls=[],finished=[],writes=[],late=[];let handler;
  const env={SUPABASE_URL:'https://test.invalid',SUPABASE_ANON_KEY:'anon',QPAY_ENABLE_REAL_INVOICES:opt.disabled?'false':'true',QPAY_TEST_USER_ID:id,QPAY_CALLBACK_URL:'https://test.invalid/callback'};
@@ -15,7 +18,7 @@ async function run(name,opt={}){
  const db={auth:{getUser:async()=>({data:{user:{id:opt.otherUser?'other':id}}})},rpc:async(n,a)=>{if(n==='meiro_create_qpay_order')return {data:id};if(n==='meiro_qpay_claim_invoice')return {data:!opt.duplicate&&!opt.awaitingApproval&&!opt.rejected&&(!opt.approved||a.p_resume)};if(n==='meiro_qpay_claim_operation')return {data:!opt.busy};if(n==='meiro_qpay_take_request_slot')return {data:!opt.budget};if(n==='meiro_qpay_record_late_payment'){late.push(a);return {data:!opt.lateFail}}if(n==='meiro_finish_qpay_order'){finished.push(a.p_action);return {data:'paid'}}return {data:true}},from(table){let update;const q={select(){return q},eq(){return q},is(){return q},update(v){update=v;writes.push(v);return q},insert:async()=>({error:false}),then(resolve){resolve({error:false})},async maybeSingle(){if(table==='orders')return {data:opt.wrongOwner?null:{status:opt.awaitingApproval?'pending_approval':opt.rejected?'cancelled':'pending_payment',manufacturing_lead_days:opt.approved?12:null,payment_provider:'qpay'}};if(update?.invoice_requested_at)return {data:opt.duplicate?null:payment};return {data:payment}},async single(){return {data:{...payment,...update},error:opt.saveFail}}};return q}};
  const caller={rpc:async n=>({data:opt.denied?null:n==='meiro_is_admin_account'?true:[],error:opt.denied})};
  const source=stripTypeScriptTypes(readFileSync(new URL('../supabase/functions/'+name+'/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,''));
- vm.runInNewContext(requestBodySource+"\n"+source,{Deno:{serve:f=>handler=f,env:{get:k=>env[k]??k}},supabaseApiKey:kind=>kind==="publishable"?"anon":"sb_secret_mock",supabaseApiFetch:()=>{},createClient:(_,k)=>k==='anon'?caller:db,Response,Request,URL,TextEncoder,TextDecoder,Uint8Array,AbortSignal,crypto,fetch:async(url,opts)=>{calls.push({url,method:opts.method,body:opts.body});if(opt.network)throw Error('offline');return Response.json(opt.sequence?.[calls.length-1]??opt.gateway??{invoice_id:'invoice',paid:true,id:'new-invoice'},{status:opt.http??200})}});
+ vm.runInNewContext(requestBodySource+"\n"+qpayLinksSource+"\n"+source,{Deno:{serve:f=>handler=f,env:{get:k=>env[k]??k}},supabaseApiKey:kind=>kind==="publishable"?"anon":"sb_secret_mock",supabaseApiFetch:()=>{},createClient:(_,k)=>k==='anon'?caller:db,Response,Request,URL,TextEncoder,TextDecoder,Uint8Array,AbortSignal,crypto,fetch:async(url,opts)=>{calls.push({url,method:opts.method,body:opts.body});if(opt.network)throw Error('offline');return Response.json(opt.sequence?.[calls.length-1]??opt.gateway??{invoice_id:'invoice',paid:true,id:'new-invoice'},{status:opt.http??200})}});
  let body=JSON.stringify(name==='qpay-create-invoice'&&!opt.resume?{checkout_key:id,items:[],address:{}}:{order_id:id}),headers={Authorization:'Bearer fake'};
  if(opt.oversize)body+=' '.repeat(65536);
  if(name==='qpay-callback'){const ts=String(Math.floor(Date.now()/1000)-(opt.stale?600:0));headers={'X-QpayGateway-Timestamp':ts,'X-QpayGateway-Signature':opt.badSignature?'0'.repeat(64):createHmac('sha256','QPAY_CALLBACK_SECRET').update(ts+'.'+body).digest('hex')};if(opt.tampered)body+=' ';}
@@ -75,4 +78,22 @@ test('QPay rejects oversized streamed bodies before calling the gateway',async()
   assert.equal(result.status,413,name);
   assert.equal(result.calls.length,0,name);
  }
+});
+
+test('invoice stores validated banking app links and trusted QPay origins only', async()=>{
+ const result=await run('qpay-create-invoice',{gateway:{
+  id:'new-invoice',qPay_shortUrl:'https://qpay.mn.evil.invalid/invoice',
+  urls:[
+   {name:'Khan Bank',link:'khanbank://payment',logo:'https://s3.qpay.mn/logos/khan.png'},
+   {name:'Unknown',link:'example://payment'},
+   {name:'Untrusted',link:'https://example.invalid/payment'},
+   {name:'QPay',link:'https://qpay.mn/payment',logo:'https://example.invalid/logo.png'},
+  ],
+ }});
+ const write=result.writes.find(x=>x.status==='pending');
+ assert.equal(write.payment_url,null);
+ assert.deepEqual(JSON.parse(JSON.stringify(write.bank_links)),[
+  {name:'Khan Bank',link:'khanbank://payment',logo:'https://s3.qpay.mn/logos/khan.png'},
+  {name:'QPay',link:'https://qpay.mn/payment'},
+ ]);
 });
