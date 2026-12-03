@@ -1,11 +1,12 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
+import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
 Deno.serve(async req=>{
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 if(req.method!=="POST")return reply({},405);
 const secret=Deno.env.get("QPAY_CRON_SECRET");
 if(!secret||secret.length<32||req.headers.get("x-cron-secret")!==secret)return reply({},401);
 const key=Deno.env.get("QPAY_API_KEY");if(!key)return reply({},503);
-const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const db=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("secret"),{global:{fetch:supabaseApiFetch},auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 // Reserve one slot per category; unused capacity is available to the other.
 const cutoff=new Date(Date.now()-86400000).toISOString();

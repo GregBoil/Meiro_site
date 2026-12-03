@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import vm from 'node:vm';
-const source=stripTypeScriptTypes(readFileSync(new URL('../supabase/functions/qpay-reconcile/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/,''));
+const source=stripTypeScriptTypes(readFileSync(new URL('../supabase/functions/qpay-reconcile/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,''));
 const secret='x'.repeat(32);
 async function run({gateway={invoice_id:'invoice',paid:false,invoice_status:'EXPIRED'},age=180000,paymentStatus="pending",busy=false,http=200,authorized=true,queues}={}){
  let handler;const calls=[],actions=[],writes=[];
  const db={rpc:async(n,a)=>{if(n==='meiro_qpay_claim_operation')return {data:!busy};if(n==='meiro_qpay_record_late_payment'){actions.push('late_payment');return {data:true}}if(n==='meiro_finish_qpay_order'){actions.push(a.p_action);return {data:a.p_action}}return {data:true}},from(){let category;const q={select(){return q},eq(k,v){if(k==='status')category=v;return q},gt(){return q},or(){return q},not(){return q},order(){return q},limit:async()=>({data:(queues?queues[category]??[]:category===paymentStatus?['order']:[]).map(order_id=>({order_id,invoice_id:'invoice',status:category,expires_at:new Date(Date.now()-age).toISOString()}))}),update(v){writes.push(v);return q},then(resolve){resolve({error:null})}};return q}};
- vm.runInNewContext(source,{Deno:{serve:f=>handler=f,env:{get:k=>k==='QPAY_CRON_SECRET'?secret:k}},createClient:()=>db,Response,Request,AbortSignal,crypto,console,fetch:async(url,o)=>{calls.push(o.method);return Response.json(gateway,{status:http})}});
+ vm.runInNewContext(source,{Deno:{serve:f=>handler=f,env:{get:k=>k==='QPAY_CRON_SECRET'?secret:k}},supabaseApiKey:kind=>kind==="publishable"?"anon":"sb_secret_mock",supabaseApiFetch:()=>{},createClient:()=>db,Response,Request,AbortSignal,crypto,console,fetch:async(url,o)=>{calls.push(o.method);return Response.json(gateway,{status:http})}});
  const res=await handler(new Request('https://test.invalid',{method:'POST',headers:{'x-cron-secret':authorized?secret:'wrong'}}));
  return {status:res.status,body:await res.json(),calls,actions,writes};
 }

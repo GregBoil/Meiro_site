@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
+import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
 Deno.serve(async req=>{
 const reply=(status:number)=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
 if(req.method!=="POST")return reply(405);
@@ -15,7 +16,7 @@ const signature=Uint8Array.from(sig.match(/../g)!,x=>parseInt(x,16));
 if(!await crypto.subtle.verify("HMAC",key,signature,message))return reply(401);
 const id=new URL(req.url).pathname.split("/").filter(Boolean).pop()||"";
 if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply(400);
-const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const db=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("secret"),{global:{fetch:supabaseApiFetch},auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:existing,error:existingError}=await db.from("qpay_payments").select("status,reconciliation_reason").eq("order_id",id).maybeSingle();
 if(existingError)return reply(503);

@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
+import {supabaseApiKey,supabaseApiFetch} from "../_shared/supabase-keys.ts";
 Deno.serve(async req=>{
 const headers={"Content-Type":"application/json","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
 if(req.method==="OPTIONS")return new Response(null,{headers});
@@ -6,14 +7,14 @@ const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status
 if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
 const token=req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
 if(!token)return reply({error:"unauthorized"},401);
-const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const db=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("secret"),{global:{fetch:supabaseApiFetch},auth:{persistSession:false}});
 const budgetFetch=async(input:string|URL,init:RequestInit)=>{const {data,error}=await db.rpc("meiro_qpay_take_request_slot");if(error||data!==true)throw new Error("QPay request budget exhausted");return fetch(input,init);};
 const {data:{user},error:authError}=await db.auth.getUser(token);
 if(authError||!user)return reply({error:"unauthorized"},401);
 let body;try{body=await req.json()}catch{return reply({error:"invalid_json"},400)}
 const id=body?.order_id;
 if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return reply({error:"invalid_order"},400);
-const caller=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
+const caller=createClient(Deno.env.get("SUPABASE_URL")!,supabaseApiKey("publishable"),{global:{fetch:supabaseApiFetch,headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
 const {data:admin,error:adminError}=await caller.rpc("meiro_is_admin_account");
 const {data:allowed,error:allowedError}=await caller.rpc("meiro_admin_qpay_list",{p_offset:0,p_status:null,p_search:id});
 if(adminError||admin!==true||allowedError||!Array.isArray(allowed))return reply({error:"forbidden"},403);
