@@ -54,6 +54,10 @@ test("QPay release candidate replays on the archived schema and preserves the ca
     await db.exec("set row_security=on; set check_function_bodies=on;");
     await db.exec(read(authStorage));
     await db.exec(fixtures);
+    const preflight = await db.exec(read("supabase/release/qpay-schema-preflight.sql"));
+    const schema = preflight.flatMap(result => result.rows).find(row => row.schema_preflight).schema_preflight;
+    assert.ok(schema.relations.some(([name]) => name === "orders"));
+    assert.ok(!schema.relations.some(([name]) => name === "qpay_payments"));
 
     const before = (await db.query(snapshot)).rows;
     await assert.rejects(() => db.exec(read(candidate)), /Enroll TOTP/);

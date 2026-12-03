@@ -1,6 +1,8 @@
 -- REVIEW CANDIDATE. Apply only to the isolated rehearsal of the archived production schema.
 -- Auth and Storage are managed prerequisites. Schedule cron separately after provisioning Vault.
 begin;
+set local lock_timeout = '3s';
+set local statement_timeout = '30s';
 
 -- Avoid locking out operators on a database with unverified administrator MFA.
 do $$
